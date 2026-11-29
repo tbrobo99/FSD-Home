@@ -197,6 +197,18 @@ class ThinQAdapter(DeviceAdapter):
                         MODE_MAP.get(value, value)
                 elif name == "fan":
                     payload.setdefault("airFlow", {})["windStrength"] = FAN_MAP.get(value, value)
+        elif dtype == "washer":
+            # Calibrated on a real DEVICE_WASHER (model FY9WTB, 2026-11-29):
+            # its profile exposes operation.washerOperationMode (writable)
+            # with START / STOP / POWER_OFF / WAKE_UP — NOT operation.power.
+            # Re-check `tools/thinq_check.py profile <id>` for other models.
+            for act in actions:
+                if act.get("action") == "power":
+                    payload.setdefault("operation", {})["washerOperationMode"] = (
+                        "WAKE_UP" if act.get("value") else "POWER_OFF"
+                    )
+                elif act.get("action") == "pause":
+                    payload.setdefault("operation", {})["washerOperationMode"] = "STOP"
         else:
             for act in actions:
                 if act.get("action") == "power":
