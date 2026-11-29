@@ -32,9 +32,11 @@ def load_cfg() -> dict:
 
 def get_api(cfg: dict):
     try:
+        import aiohttp  # type: ignore
+        import inspect
         from thinqconnect import ThinQApi  # type: ignore
-    except ImportError:
-        print("Missing dependency. Run: pip install thinqconnect")
+    except ImportError as exc:
+        print(f"Missing dependency: {exc}. Run: pip install thinqconnect")
         sys.exit(1)
 
     t = cfg.get("thinq", {})
@@ -48,17 +50,48 @@ def get_api(cfg: dict):
         config.update(thinq={"client_id": client_id})
         print(f"[info] generated and saved client_id: {client_id}")
 
-    return ThinQApi(
+    kwargs = dict(
         access_token=t["access_token"],
         country_code=t.get("country_code", "US"),
         client_id=client_id,
     )
+    # thinqconnect >= 1.0 needs an aiohttp.ClientSession. The CLI's calls each
+    # run with asyncio.run(), so the session must be created inside a loop that
+    # stays open for the whole script. A module-level loop does that.
+    global _LOOP, _SESSION
+    if "session" in inspect.signature(ThinQApi.__init__).parameters:
+        if _SESSION is None:
+            _LOOP = asyncio.new_event_loop()
+            # aiohttp 3.14 requires a *running* loop at construction time.
+            async def _new_session():
+                return aiohttp.ClientSession()
+            _SESSION = _LOOP.run_until_complete(_new_session())
+        kwargs["session"] = _SESSION
+    return ThinQApi(**kwargs)
+
+
+_LOOP = None
+_SESSION = None
+
+
+def shutdown() -> None:
+    """Close the CLI's session/loop so no unclosed-session warning is printed."""
+    global _LOOP, _SESSION
+    if _SESSION is not None and not _SESSION.closed:
+        _LOOP.run_until_complete(_SESSION.close())
+    if _LOOP is not None:
+        _LOOP.close()
+        _LOOP = None
+        _SESSION = None
 
 
 def call(api, *names, **kwargs):
     for n in names:
         fn = getattr(api, n, None)
         if callable(fn):
+            # Run on the same loop the aiohttp session was created on.
+            if _LOOP is not None:
+                return _LOOP.run_until_complete(fn(**kwargs))
             return asyncio.run(fn(**kwargs))
     raise RuntimeError(f"None of {names} exist on the SDK. Try: dump")
 
@@ -139,6 +172,7 @@ def main() -> None:
         cmd_dump(api)
     else:
         print(__doc__)
+    shutdown()
 
 
 if __name__ == "__main__":

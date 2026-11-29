@@ -44,6 +44,12 @@ MODE_MAP = {"cool": "COOL", "heat": "HEAT", "dry": "DRY", "fan": "FAN", "auto": 
 FAN_MAP = {"auto": "AUTO", "low": "LOW", "mid": "MID", "high": "HIGH"}
 
 
+async def _make_session():
+    """Create the aiohttp session on the adapter's own event loop."""
+    import aiohttp  # type: ignore
+    return aiohttp.ClientSession()
+
+
 class ThinQAdapter(DeviceAdapter):
     backend_name = "thinq"
 
@@ -62,12 +68,26 @@ class ThinQAdapter(DeviceAdapter):
         self._thread = threading.Thread(target=self._loop.run_forever, daemon=True)
         self._thread.start()
 
+        # thinqconnect >= 1.0 takes an aiohttp.ClientSession as its first
+        # argument. The session must belong to the same loop the SDK calls
+        # run on, so create it inside that loop before constructing ThinQApi.
+        try:
+            import aiohttp  # type: ignore
+        except ImportError as exc:  # pragma: no cover - installed with thinqconnect
+            raise RuntimeError("aiohttp is missing: pip install aiohttp") from exc
+        self._session = self._run(_make_session())
+        # Older SDK releases did not take a session; support both signatures.
+        import inspect
         import uuid
-        self._api = ThinQApi(
+        params = inspect.signature(ThinQApi.__init__).parameters
+        kwargs = dict(
             access_token=access_token,
             country_code=country_code,
             client_id=client_id or str(uuid.uuid4()),
         )
+        if "session" in params:
+            kwargs["session"] = self._session
+        self._api = ThinQApi(**kwargs)
         self._devices: list[dict] = []
         self._refresh_devices()
 
@@ -206,3 +226,12 @@ class ThinQAdapter(DeviceAdapter):
             return {"ok": False, "applied": [], "error": f"control failed: {exc}"}
 
         return {"ok": True, "applied": actions, "payload": payload, "error": None}
+
+    def close(self) -> None:
+        """Close the aiohttp session and stop the background loop cleanly."""
+        session = getattr(self, "_session", None)
+        if session is not None and not session.closed:
+            self._run(session.close())
+        loop = getattr(self, "_loop", None)
+        if loop is not None and loop.is_running():
+            loop.call_soon_threadsafe(loop.stop)
