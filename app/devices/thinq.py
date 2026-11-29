@@ -111,9 +111,14 @@ class ThinQAdapter(DeviceAdapter):
         items = raw.get("response", raw) if isinstance(raw, dict) else raw
         out = []
         for d in items or []:
-            lg_type = d.get("deviceType") or d.get("device_type") or ""
-            internal = TYPE_MAP.get(lg_type, lg_type.lower().replace("device_", ""))
             info = d.get("deviceInfo", {}) or {}
+            # ThinQ Open API puts deviceType INSIDE deviceInfo, not at the
+            # top level. Reading only the top level silently produced an
+            # empty type, which made type-specific payload calibration
+            # (e.g. washerOperationMode) unreachable.
+            lg_type = (info.get("deviceType") or d.get("deviceType")
+                       or d.get("device_type") or "")
+            internal = TYPE_MAP.get(lg_type, lg_type.lower().replace("device_", ""))
             out.append({
                 "id": d.get("deviceId") or d.get("device_id"),
                 "name": info.get("alias") or d.get("alias") or internal,
