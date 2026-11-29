@@ -10,12 +10,27 @@ that lets us show a real device answer the same decision layer.
 
 | # | Item | How they get it | What we do with it |
 |---|------|-----------------|--------------------|
-| 1 | **Personal Access Token (PAT)** | `smartsolution.developer.lge.com` → Cloud Developer → Docs → ThinQ Connect → generate PAT | Put in `config.json` → `thinq.access_token` |
+| 1 | **Personal Access Token (PAT)** | **Easiest:** `https://connect-pat.lgthinq.com` — log in with the LG ThinQ account (one-time code / QR), then create a token. Alternative (more steps): `smartsolution.developer.lge.com` → Cloud Developer → Docs → ThinQ Connect → generate PAT | Put in `config.json` → `thinq.access_token` |
 | 2 | **Country code** for their LG account | Their LG account region, e.g. `KR`, `US`, `DE` | Put in `config.json` → `thinq.country_code` (default is `US`; a wrong region makes every call fail) |
 | 3 | **The machine online and bound** to that LG account | LG ThinQ app: connect the washer to Wi-Fi, confirm it is listed and `online: true` | We discover its `device_id` ourselves with the `devices` command below |
 
 They do **not** need to install anything or touch our code. Three values are
 the whole dependency.
+
+### Message to send the appliance owner (copy/paste)
+
+> For the demo I only need 3 things from you — no install, no code:
+> 1. Open **https://connect-pat.lgthinq.com**, log in with your LG ThinQ
+>    account (one-time code or QR), and create a Personal Access Token.
+>    Paste the token here (private message, not the group chat).
+> 2. Tell me your LG account country code (e.g. KR / US / DE).
+> 3. Confirm the washer is on Wi-Fi and visible in the LG ThinQ app.
+>
+> That's it — we handle the rest. If the PAT page gives you any trouble,
+> send a screenshot and I'll talk you through it.
+
+If they cannot get the PAT, do not chase it: NFR-2 validates the system with
+the simulator (see section 6). The real appliance is a bonus, not a blocker.
 
 ## 1. One-time setup on this machine (already done here)
 
