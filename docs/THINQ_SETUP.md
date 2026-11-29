@@ -12,7 +12,7 @@ that lets us show a real device answer the same decision layer.
 |---|------|-----------------|--------------------|
 | 1 | **Personal Access Token (PAT)** | **Easiest:** `https://connect-pat.lgthinq.com` — log in with the LG ThinQ account (one-time code / QR), then create a token. Alternative (more steps): `smartsolution.developer.lge.com` → Cloud Developer → Docs → ThinQ Connect → generate PAT | Put in `config.json` → `thinq.access_token` |
 | 2 | **Country code** for their LG account | Their LG account region, e.g. `KR`, `US`, `DE` | Put in `config.json` → `thinq.country_code` (default is `US`; a wrong region makes every call fail) |
-| 3 | **The machine online and bound** to that LG account | LG ThinQ app: connect the washer to Wi-Fi, confirm it is listed and `online: true` | We discover its `device_id` ourselves with the `devices` command below |
+| 3 | **The machine online, bound, AND with Remote Control ON** | LG ThinQ app: connect the washer to Wi-Fi, confirm it is listed and `online: true`. Open the device's ⚙ settings and turn on **Remote Control** (`원격제어`) — if the app shows `원격제어 꺼짐` / "Remote control off", the Open API can read the device but **cannot control it**. | We discover its `device_id` ourselves with the `devices` command below |
 
 They do **not** need to install anything or touch our code. Three values are
 the whole dependency.
