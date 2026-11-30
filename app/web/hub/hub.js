@@ -104,18 +104,34 @@ function toast(msg, ms = 4200) {
 }
 
 /* ---------------- derived state */
+const WASHER_OFF_STATES = ["POWER_OFF", "SLEEP", "INITIAL"];
+function washerIsOn(s) {
+  const r = s && s.run_state;
+  if (r) return WASHER_OFF_STATES.indexOf(r) === -1;
+  return !!(s && s.power);
+}
+const WASHER_LABELS = { POWER_OFF: "Off", SLEEP: "Sleeping", INITIAL: "Ready", RESERVED: "Reserved", RUNNING: "Running", RINSE_HOLD: "Rinse hold", PAUSED: "Paused" };
+const washerLabel = (r) => WASHER_LABELS[r] || (r ? String(r).toLowerCase() : "Off");
+const deviceLabel = (id) => {
+  const d = ((snap && snap.devices) || []).find((x) => x.id === id);
+  return d ? nameOf(d) : "Device";
+};
 const jobFor = (id) => ((snap && snap.jobs) || []).find((j) => j.enabled && j.device_id === id && j.next_run_at);
 function devStatus(d) {
   const s = d.state || {};
   if (d.online === false) return [t("offline"), ""];
   const job = jobFor(d.id);
-  if (!s.power && job) return [`${String(job.next_run_at).slice(11, 16)} ${t("scheduled")}`, "sched"];
-  if (!s.power) {
+  const realWasher = d.real_lg === true && d.type === "washer";
+  const isOn = realWasher ? washerIsOn(s) : !!s.power;
+  if (!isOn && job) return [`${String(job.next_run_at).slice(11, 16)} ${t("scheduled")}`, "sched"];
+  if (!isOn) {
+    if (d.type === "washer" && s.run_state) return [washerLabel(s.run_state), ""];
     if (d.type === "washer" && s.state && s.state !== "standby") return [s.state, ""];
     return [t("off"), ""];
   }
   if (d.type === "air_conditioner") return [`${t("on")} · ${t("cool")} ${s.target_temp}°`, ""];
   if (d.type === "refrigerator") return [`${s.fridge_temp}°C`, ""];
+  if (d.type === "washer" && s.run_state) return [`${t("on")} · ${washerLabel(s.run_state)}`, ""];
   if (d.type === "washer" && s.state) return [`${t("on")} · ${s.state}`, ""];
   return [t("on"), ""];
 }
@@ -123,14 +139,45 @@ function riskLevel(score) { return score >= 50 ? "danger" : score >= 30 ? "warn"
 
 /* ---------------- render pieces */
 function devCard(d) {
-  const on = !!(d.state && d.state.power);
+  const real = d.real_lg === true || !!(d.state && d.state.real_lg);
+  const isWasher = d.type === "washer";
+  const realWasher = real && isWasher;
+  const s = d.state || {};
+  const rcOn = s.remote_control === true;
+  const runState = s.run_state;
+  const on = realWasher ? washerIsOn(s) : !!s.power;
   const [st, cls] = devStatus(d);
+  const badge = real
+    ? `<span style="display:inline-block;margin:4px 0 2px;padding:2px 7px;border-radius:10px;background:#eef4ff;color:#2b5fbf;font-size:10px;font-weight:600;letter-spacing:.2px">Real LG ThinQ · Dry-run preview</span>`
+    : "";
+  const stamp = (real && s.last_updated)
+    ? `<span style="display:block;font-size:10px;color:#89909a;margin-top:2px">Last updated ${esc(String(s.last_updated).slice(11, 16))}${s.stale ? " · cached" : ""}</span>` : "";
+  // A real washer only accepts control while Remote Control is ON.
+  // Keep both controls visibly disabled until a fresh read confirms RC=ON.
+  const blocked = d.online === false || (realWasher && !rcOn);
+  const ctlDisabled = blocked ? "disabled" : "";
+  const ariaDis = blocked ? ' aria-disabled="true"' : "";
+  const greyBtn = blocked
+    ? "background:#eceff3;color:#a4acb8;border-color:#dde2e8;cursor:not-allowed;opacity:.6;"
+    : "";
+  const rcLine = realWasher
+    ? `<span style="display:block;font-size:10px;margin-top:3px;color:${rcOn ? "#1a7f37" : "#b26a00"}">Remote Control: ${rcOn ? "ON" : "OFF"}</span>`
+    : "";
+  const rcNote = (realWasher && !rcOn)
+    ? `<div style="margin:6px 0 2px;padding:7px 8px;border-radius:8px;background:#fff4e5;color:#8a4b00;font-size:11px;line-height:1.35">Remote Control is OFF on this washer. Press and hold the physical Remote Control button for 3 seconds, then refresh this page to enable the controls.</div>`
+    : "";
+  const runLine = (realWasher && runState)
+    ? `<span style="display:block;font-size:10px;color:#89909a;margin-top:2px">Cycle: ${esc(runState)}</span>` : "";
+  const lockedTitle = "Enable Remote Control on the physical washer first";
+  const startTitle = (realWasher && !rcOn) ? lockedTitle : "Start the wash program";
+  const startBtn = realWasher
+    ? `<button class="btn" type="button" data-start="${esc(d.id)}" style="margin-top:6px;padding:5px 10px;font-size:11px;${greyBtn}" ${ctlDisabled}${ariaDis} title="${startTitle}">Start wash program</button>` : "";
+  const pwrTitle = (realWasher && !rcOn) ? ` title="${lockedTitle}"` : "";
   return `<div class="dev ${on ? "on" : ""}">
     <div class="dev-top"><span class="dev-ic">${ico(ICON[d.type] || "i-devices")}</span>
-      <button class="pwr" type="button" data-power="${esc(d.id)}" aria-pressed="${on}" aria-label="${esc(nameOf(d))} ${on ? t("off") : t("on")}" ${d.online === false ? "disabled" : ""}>${ico("i-power")}</button></div>
-    <b>${esc(nameOf(d))}</b><span class="st ${cls}">${esc(st)}</span></div>`;
+      <button class="pwr" type="button" data-power="${esc(d.id)}" aria-pressed="${on}" aria-label="${esc(nameOf(d))} ${on ? t("off") : t("on")}" style="${greyBtn}" ${ctlDisabled}${ariaDis}${pwrTitle}>${ico("i-power")}</button></div>
+    <b>${esc(nameOf(d))}</b>${badge}<span class="st ${cls}">${esc(st)}</span>${rcLine}${runLine}${rcNote}${startBtn}${stamp}</div>`;
 }
-
 function energyMini() {
   const e = (pro && pro.energy) || (budget || {});
   const pct = Math.min(100, e.used_pct || 0);
@@ -157,7 +204,8 @@ function viewHome() {
   const plan = ROOMS.map((rm) => { const [x, y, w, h] = box[rm];
     return `<div class="room" style="left:${x}%;top:${y}%;width:${w}%;height:${h}%"><span>${esc(roomOf(rm))}</span>
       <div class="pins">${byRoom(rm).map((d) => `<i class="pin ${d.state && d.state.power ? "on" : ""}" title="${esc(nameOf(d))}">${ico(ICON[d.type] || "i-devices")}</i>`).join("")}</div></div>`; }).join("");
-  const favs = FAV.map((id) => devs.find((d) => d.id === id)).filter(Boolean);
+  const favs = devs.filter((d) => d.real_lg || (d.state && d.state.real_lg));
+  if (!favs.length) FAV.map((id) => devs.find((d) => d.id === id)).filter(Boolean).forEach((d) => favs.push(d));
   return `
     <section class="card">
       <div class="status-top"><i class="dot ${head[1]}"></i><div><b>${esc(head[0])}</b><span class="small muted">${esc(headline || t("calmSub"))}</span></div></div>
@@ -242,11 +290,11 @@ function viewEnergy() {
         <div class="pill"><b>${w.kwh_saved != null ? (Number(w.kwh_saved) + Number(w.kwh_shifted || 0)).toFixed(1) : "–"} kWh</b><span>${t("kwh")}</span></div>
         <div class="pill"><b>${w.co2_kg != null ? Number(w.co2_kg).toFixed(1) : "–"} kg</b><span>CO₂</span></div></div></section>
     <section class="card"><div class="sec"><h2>${t("decisions")}</h2></div>
-      <div class="list">${decs.length ? decs.map((d) => `<div class="small"><span class="tag ${String(d.decision).toLowerCase()}">${esc(d.decision)}</span><b>${esc(d.device_id)}</b> <span class="faint">${esc(String(d.ts || "").slice(11, 16))} · ${esc(d.source)}</span><div class="muted">${esc(d.reason)}</div></div>`).join("") : `<span class="empty">${t("noDecisions")}</span>`}</div></section>`;
+      <div class="list">${decs.length ? decs.map((d) => `<div class="small"><span class="tag ${String(d.decision).toLowerCase()}">${esc(d.decision)}</span><b>${esc(deviceLabel(d.device_id))}</b> <span class="faint">${esc(String(d.ts || "").slice(11, 16))} · ${esc(d.source)}</span><div class="muted">${esc(d.reason)}</div></div>`).join("") : `<span class="empty">${t("noDecisions")}</span>`}</div></section>`;
 }
 
 function auditItem(r) {
-  const act = r.action_kind ? actName(r.action_kind) : (r.device_id || "");
+  const act = r.action_kind ? actName(r.action_kind) : deviceLabel(r.device_id);
   const req = r.approval_id ? `request ${String(r.approval_id).slice(0, 6)}` : "";
   switch (r.event_type) {
     case "risk.triggered":
@@ -408,10 +456,31 @@ document.addEventListener("click", async (ev) => {
   if (el.dataset.room) { room = el.dataset.room; return render(); }
   if (el.dataset.save) { savePeriod = el.dataset.save; return render(); }
   if (el.dataset.act) { actFilter = el.dataset.act; return render(); }
+  if (el.dataset.start) {
+    // Remote Start goes through the audited command path: a confirm step in
+    // the UI, then /api/control (budget gate + append-only audit) -> adapter.
+    const d = snap.devices.find((x) => x.id === el.dataset.start); if (!d) return;
+    if (!(d.state && d.state.remote_control === true)) {
+      toast("Enable Remote Control on the washer first.", 5000);
+      return refresh();
+    }
+    if (!window.confirm(`Start the wash program on ${d.name}?`)) return;
+    el.disabled = true;
+    const r = await api("/api/control", { method: "POST",
+      body: JSON.stringify({ device_id: d.id, actions: [{ action: "start" }] }) }).catch(() => ({}));
+    if (r.error) toast(r.error, 6500);
+    else toast(r.reply || `Start command sent`);
+    if (r.snapshot) snap = r.snapshot;
+    return refresh();
+  }
   if (el.dataset.power) {
     // Through the command path, not the raw control API: a start meets the
     // same energy gate as a spoken command and can be booked for later.
     const d = snap.devices.find((x) => x.id === el.dataset.power); if (!d) return;
+    if (d.real_lg === true && d.type === "washer" && !(d.state && d.state.remote_control === true)) {
+      toast("Enable Remote Control on the washer first.", 5000);
+      return refresh();
+    }
     const on = !!(d.state && d.state.power);
     el.disabled = true;
     const r = await api("/api/chat", { method: "POST", body: JSON.stringify({ text: `turn ${on ? "off" : "on"} the ${d.name}` }) }).catch(() => ({}));
