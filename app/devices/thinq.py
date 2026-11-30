@@ -21,7 +21,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import threading
+import time
 
 from .base import CAPABILITIES, TYPE_LABELS, DeviceAdapter
 
@@ -42,6 +44,11 @@ TYPE_MAP = {
 
 MODE_MAP = {"cool": "COOL", "heat": "HEAT", "dry": "DRY", "fan": "FAN", "auto": "AUTO"}
 FAN_MAP = {"auto": "AUTO", "low": "LOW", "mid": "MID", "high": "HIGH"}
+
+POLL_MIN_S = 60          # at most one LG status call per 60 seconds
+BACKOFF_CAP_S = 1800     # 30-minute ceiling on 1314 backoff
+CACHE_FILE = os.path.join(os.environ.get("DATA_DIR", "data"), "thinq_cache.json")
+
 
 
 async def _make_session():
@@ -89,7 +96,18 @@ class ThinQAdapter(DeviceAdapter):
             kwargs["session"] = self._session
         self._api = ThinQApi(**kwargs)
         self._devices: list[dict] = []
-        self._refresh_devices()
+        self._cache = {"state": {}, "stamp": {}, "fail": 0,
+                       "next_allowed": 0, "paused_until": 0, "devices": []}
+        self._load_cache()
+        try:
+            self._refresh_devices()
+        except Exception as exc:
+            cached = self._cache.get("devices")
+            if cached:
+                self._devices = cached
+                print("[thinq] device refresh failed, using cached list:", exc)
+            else:
+                raise
 
     # ---------- sync bridge ----------
 
@@ -106,30 +124,31 @@ class ThinQAdapter(DeviceAdapter):
     # ---------- device list ----------
 
     def _refresh_devices(self) -> None:
+        if self._cache.get("devices") and self._cache.get("paused_until", 0) > time.time():
+            self._devices = self._cache["devices"]
+            return
         fn = self._method("async_get_device_list", "get_device_list")
         raw = self._run(fn())
         items = raw.get("response", raw) if isinstance(raw, dict) else raw
         out = []
         for d in items or []:
-            info = d.get("deviceInfo", {}) or {}
-            # ThinQ Open API puts deviceType INSIDE deviceInfo, not at the
-            # top level. Reading only the top level silently produced an
-            # empty type, which made type-specific payload calibration
-            # (e.g. washerOperationMode) unreachable.
-            lg_type = (info.get("deviceType") or d.get("deviceType")
-                       or d.get("device_type") or "")
+            lg_type = (d.get("deviceInfo", {}) or {}).get("deviceType") or d.get("deviceType") or d.get("device_type") or ""
             internal = TYPE_MAP.get(lg_type, lg_type.lower().replace("device_", ""))
+            info = d.get("deviceInfo", {}) or {}
             out.append({
                 "id": d.get("deviceId") or d.get("device_id"),
                 "name": info.get("alias") or d.get("alias") or internal,
                 "type": internal,
-                "room": info.get("roomName", "") or "",
+                "room": info.get("roomName", "") or "Living Room",
                 "online": d.get("online", True),
                 "capabilities": CAPABILITIES.get(internal, ["power"]),
                 "type_label": TYPE_LABELS.get(internal, lg_type),
                 "lg_type": lg_type,
+                "real_lg": True,
             })
         self._devices = out
+        self._cache["devices"] = out
+        self._save_cache()
 
     def list_devices(self) -> list[dict]:
         return json.loads(json.dumps(self._devices))
@@ -143,14 +162,96 @@ class ThinQAdapter(DeviceAdapter):
     # ---------- state ----------
 
     def get_state(self, device_id: str) -> dict:
+        """Cached status. At most one LG call / 60s, exponential backoff on 1314."""
+        now = time.monotonic()
+        cached = self._cache.get("state", {}).get(device_id)
+
+        def decorated(state, stale, note=None):
+            out = dict(state) if isinstance(state, dict) else {}
+            out["last_updated"] = self._cache.get("stamp", {}).get(device_id)
+            out["stale"] = bool(stale)
+            out["real_lg"] = True
+            if note:
+                out["error"] = note
+            else:
+                out.pop("error", None)
+            return out
+
+        if now < self._cache.get("next_allowed", 0):
+            if cached:
+                # Re-derive fields from cached raw so calibration changes apply
+                # to an existing cache without spending an LG API call (1314).
+                fresh = self._recalibrate(cached)
+                return decorated(fresh, True)
+            return {"power": None, "error": "status read failed", "real_lg": True}
+
         fn = self._method("async_get_device_status", "async_get_device_status_profile",
                           "get_device_status")
         try:
             raw = self._run(fn(device_id))
+            data = raw.get("response", raw) if isinstance(raw, dict) else raw
+            state = self._normalize_state(self._flatten(data or {}))
+            if state.get("error"):
+                raise RuntimeError(str(state["error"]))
+            self._cache["state"][device_id] = state
+            self._cache["stamp"][device_id] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+            self._cache["fail"] = 0
+            self._cache["next_allowed"] = now + POLL_MIN_S
+            self._save_cache()
+            return decorated(state, False)
+        except Exception as exc:
+            msg = str(exc)
+            self._cache["fail"] = int(self._cache.get("fail", 0)) + 1
+            step = min(POLL_MIN_S * (2 ** min(self._cache["fail"] - 1, 5)), BACKOFF_CAP_S)
+            self._cache["next_allowed"] = now + step
+            self._save_cache()
+            print("[thinq] status read failed (%s); backoff %ss" % (msg[:120], step))
+            if cached:
+                return decorated(cached, True, "LG API unavailable (rate limited)")
+            return {"power": None, "error": "status read failed", "real_lg": True}
+
+    def _load_cache(self) -> None:
+        try:
+            with open(CACHE_FILE, "r", encoding="utf-8") as fh:
+                self._cache.update(json.load(fh) or {})
         except Exception:
-            return {"power": None, "error": "status read failed"}
-        data = raw.get("response", raw) if isinstance(raw, dict) else raw
-        return self._normalize_state(data or {})
+            pass
+        # wall-clock pause survives restarts; convert to monotonic deadline
+        try:
+            left = float(self._cache.get("paused_until", 0)) - time.time()
+            if left > 0:
+                self._cache["next_allowed"] = time.monotonic() + left
+        except Exception:
+            pass
+
+    def _save_cache(self) -> None:
+        try:
+            os.makedirs(os.path.dirname(CACHE_FILE) or ".", exist_ok=True)
+            tmp = CACHE_FILE + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as fh:
+                json.dump(self._cache, fh, ensure_ascii=False)
+            os.replace(tmp, CACHE_FILE)
+        except Exception:
+            pass
+
+    @staticmethod
+    def _flatten(data):
+        """LG washer status arrives as a list like [ {runState, ...} ].
+        Flatten the first element into a dict; leave dict payloads unchanged."""
+        if isinstance(data, list):
+            return data[0] if data and isinstance(data[0], dict) else {}
+        return data if isinstance(data, dict) else {}
+
+    def _recalibrate(self, cached: dict) -> dict:
+        """Re-run normalization over a cached state's raw payload."""
+        out = dict(cached)
+        raw = cached.get("raw")
+        if raw is not None:
+            normalized = self._normalize_state(self._flatten(raw))
+            for k, v in normalized.items():
+                out[k] = v
+            out["raw"] = raw
+        return out
 
     @staticmethod
     def _normalize_state(data: dict) -> dict:
@@ -165,9 +266,24 @@ class ThinQAdapter(DeviceAdapter):
 
         power_raw = (dig("operation", "airConOperation", "power")
                      or dig("operation", "power") or dig("power"))
+        # Real washer (FY9WTB): runState.currentState, remoteControlEnable,
+        # timer and cycle are the authoritative fields. Remote Start requires
+        # remoteControlEnabled == true (set physically in the LG ThinQ app).
+        run_state = dig("runState", "currentState")
+        remote_control = dig("remoteControlEnable", "remoteControlEnabled")
+        washer = {
+            "run_state": str(run_state).upper() if run_state is not None else None,
+            "remote_control": (bool(remote_control)
+                               if remote_control is not None else None),
+            "cycle_count": dig("cycle", "cycleCount"),
+            "remaining_min": dig("timer", "remainMinute"),
+        }
+        power = (None if power_raw is None
+                 else str(power_raw).upper() in ("POWER_ON", "ON", "TRUE"))
+        if run_state is not None:
+            power = str(run_state).upper() not in ("POWER_OFF", "SLEEP", "OFF")
         return {
-            "power": (None if power_raw is None
-                      else str(power_raw).upper() in ("POWER_ON", "ON", "TRUE")),
+            "power": power,
             "mode": str(dig("airConJobMode", "currentJobMode", default="")).lower() or None,
             "target_temp": (dig("temperature", "targetTemperature")
                             or dig("temperatureInUnits", "targetTemperature")),
@@ -175,6 +291,7 @@ class ThinQAdapter(DeviceAdapter):
                              or dig("temperatureInUnits", "currentTemperature")),
             "fan": str(dig("airFlow", "windStrength", default="")).lower() or None,
             "raw": data,
+            **washer,
         }
 
     # ---------- control ----------
@@ -208,11 +325,17 @@ class ThinQAdapter(DeviceAdapter):
             # with START / STOP / POWER_OFF / WAKE_UP — NOT operation.power.
             # Re-check `tools/thinq_check.py profile <id>` for other models.
             for act in actions:
-                if act.get("action") == "power":
+                name = act.get("action")
+                if name == "start":
+                    # Remote Start: launch the program pre-selected in the
+                    # LG ThinQ app. This model has NO course field in its API
+                    # profile — START uses the app's current selection.
+                    payload.setdefault("operation", {})["washerOperationMode"] = "START"
+                elif name == "power":
                     payload.setdefault("operation", {})["washerOperationMode"] = (
                         "WAKE_UP" if act.get("value") else "POWER_OFF"
                     )
-                elif act.get("action") == "pause":
+                elif name in ("pause", "stop"):
                     payload.setdefault("operation", {})["washerOperationMode"] = "STOP"
         else:
             for act in actions:
@@ -230,6 +353,16 @@ class ThinQAdapter(DeviceAdapter):
             return {"ok": False, "applied": [], "error": "device offline"}
 
         payload = self._build_control_payload(device, actions)
+
+        # Safety gate: the real washer only accepts control while Remote
+        # Control is enabled physically (LG ThinQ app -> 원격제어 3s).
+        # Block live sends otherwise; dry_run still passes for payload checks.
+        if not self.dry_run and device.get("type") == "washer" and actions:
+            st = self.get_state(device_id)
+            if st.get("remote_control") is not True:
+                return {"ok": False, "applied": [], "payload": payload,
+                        "error": "Remote Control is OFF on the washer. Enable it "
+                                 "in the LG ThinQ app (long-press 원격제어 3s), then retry."}
 
         if self.dry_run:
             return {"ok": True, "applied": actions, "dry_run": True,
