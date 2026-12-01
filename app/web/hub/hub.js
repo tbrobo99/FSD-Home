@@ -148,7 +148,7 @@ function devCard(d) {
   const on = realWasher ? washerIsOn(s) : !!s.power;
   const [st, cls] = devStatus(d);
   const badge = real
-    ? `<span style="display:inline-block;margin:4px 0 2px;padding:2px 7px;border-radius:10px;background:#eef4ff;color:#2b5fbf;font-size:10px;font-weight:600;letter-spacing:.2px">Real LG ThinQ · Dry-run preview</span>`
+    ? `<span style="display:inline-block;margin:4px 0 2px;padding:2px 7px;border-radius:10px;background:#eef4ff;color:#2b5fbf;font-size:10px;font-weight:600;letter-spacing:.2px">Real LG ThinQ · Test station</span>`
     : "";
   const stamp = (real && s.last_updated)
     ? `<span style="display:block;font-size:10px;color:#89909a;margin-top:2px">Last updated ${esc(String(s.last_updated).slice(11, 16))}${s.stale ? " · cached" : ""}</span>` : "";

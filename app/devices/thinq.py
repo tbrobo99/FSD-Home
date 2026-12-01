@@ -24,6 +24,7 @@ import json
 import os
 import threading
 import time
+from datetime import datetime
 
 from .base import CAPABILITIES, TYPE_LABELS, DeviceAdapter
 
@@ -49,6 +50,21 @@ POLL_MIN_S = 60          # at most one LG status call per 60 seconds
 BACKOFF_CAP_S = 1800     # 30-minute ceiling on 1314 backoff
 CACHE_FILE = os.path.join(os.environ.get("DATA_DIR", "data"), "thinq_cache.json")
 
+# A cached RC=ON reading is only safe to act on for a short window. The LG
+# washer drops Remote Control on a timeout; acting on an hours-old cache is
+# what makes the API reject the command with 1309 NOT_ALLOWED_API_AGAIN.
+MAX_STATE_AGE_S = 300
+
+
+def _state_age_s(state: dict) -> float | None:
+    raw = (state or {}).get("last_updated")
+    if not raw:
+        return None
+    try:
+        dt = datetime.strptime(str(raw), "%Y-%m-%dT%H:%M:%S%z")
+        return (datetime.now(dt.tzinfo) - dt).total_seconds()
+    except Exception:
+        return None
 
 
 async def _make_session():
@@ -324,6 +340,10 @@ class ThinQAdapter(DeviceAdapter):
             # its profile exposes operation.washerOperationMode (writable)
             # with START / STOP / POWER_OFF / WAKE_UP — NOT operation.power.
             # Re-check `tools/thinq_check.py profile <id>` for other models.
+            # LG's own WasherSubDevice.set_washer_operation_mode() sends
+            # {"location": {"locationName": "MAIN"}, **operation_payload}.
+            # Without location the control endpoint rejects the call (1309).
+            payload.setdefault("location", {})["locationName"] = "MAIN"
             for act in actions:
                 name = act.get("action")
                 if name == "start":
@@ -363,6 +383,13 @@ class ThinQAdapter(DeviceAdapter):
                 return {"ok": False, "applied": [], "payload": payload,
                         "error": "Remote Control is OFF on the washer. Enable it "
                                  "in the LG ThinQ app (long-press 원격제어 3s), then retry."}
+            age = _state_age_s(st)
+            if age is None or age > MAX_STATE_AGE_S:
+                shown = "unknown" if age is None else f"{int(age)}s"
+                return {"ok": False, "applied": [], "payload": payload,
+                        "error": f"Washer state is too old ({shown}). Refresh the "
+                                 "Hub until 'Last updated' shows the current time, "
+                                 "then retry. Stale Remote Control is not accepted."}
 
         if self.dry_run:
             return {"ok": True, "applied": actions, "dry_run": True,
