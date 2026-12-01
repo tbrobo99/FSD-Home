@@ -34,23 +34,16 @@ have no automation.
 
 ## Live demo
 
-Open the simulator-based cloud demo: https://fsd-home-demo.duckdns.org/. It has **two main
-web interfaces over the same backend** — the same risk engine, agent, energy budget and audit
-trail answer both screens.
+Open the simulator-based cloud demo: **https://fsd-home-demo.duckdns.org/hub/#home**. It runs
+on the simulated backend, with the same risk engine, agent, energy budget and audit trail that
+drive the whole project.
 
-- **Device-card Hub (default UI)** — https://fsd-home-demo.duckdns.org/ (also `/hub/`), source
-  `app/web/hub/`, Figma page "v4 · Hub Screens (English)". The daily-use view: **Home** with the
-  four risk scores, a room map and favourite devices; **Devices** by room; **Energy** with the
-  monthly budget, the max kW limit, booked starts, weekly savings and the latest gate decisions;
-  **Menu** with chat and demo situations. Power buttons go through the agent, so a start meets
-  the same energy gate as a spoken command and can be booked for later.
-- **Mission Console v6 (technical view)** — https://fsd-home-demo.duckdns.org/?ui=v6. The agent's
-  working view: live device state, risk events, Level 2 approval cards and the decision log. Its
-  switcher opens `v0`–`v5`, the team dashboard (`7`) and the hub (`8`); `/energy` opens the
-  console's Energy tab.
-- `/soft/` is the earlier Figma interface. It keeps what the hub does not repeat yet: the
-  **Activity** tab (savings detail and the audit trail in plain language) and a language (6) and
-  region (13) picker.
+- **Device-card Hub** — source `app/web/hub/`. The daily-use view: **Home** with the four risk
+  scores, a room map and favourite devices; **Devices** by room; **Energy** with the monthly
+  budget, the max kW limit, booked starts, weekly savings and the latest gate decisions;
+  **Activity** with the savings detail and the plain-language audit trail; **Menu** with chat
+  and demo situations. Power buttons go through the agent, so a start meets the same energy
+  gate as a spoken command and can be booked for later.
 - The LLM path is deployed and enabled in the hosted config; the deterministic rules and budget
   gate remain the final authority in every decision. The local Zhipu / `glm-4-flash` path has
   been tested directly.
@@ -83,23 +76,10 @@ trail answer both screens.
   cleaning are never limited. See Scenario 4.
 - **Simulated-week evaluation:** `python -m eval.week` replays one household for a week with and
   without the gate (`docs/eval/`). See the Evaluation section.
-- **Multiple web interfaces:** the Device-card Hub (`/` and `/hub/`) is the default daily-use
-  screen; the Mission Console v6 (`/?ui=v6`) is the technical view of the agent's decisions and
-  system status. Both are static front-ends over the same REST API, risk engine and energy
-  budget logic (see Live demo).
-- **Regions and languages:** `GET /api/regions` — Korea, the US average and six states, the UK,
-  Germany, France, Spain and Italy, each with its tariff, time-of-use pair and grid emission factor
-  and a source (`app/regions.py`); the `/soft/` interface speaks Korean, English, German, French,
-  Spanish and Italian.
-
-### Mission Console v6
-
-The Mission Console provides a technical view of the autonomous agent: live device state,
-risk scores, Level 2 approval requests and the system log.
-
-<img src="docs/screenshot-ask-v6.png" width="460" alt="Live v6 dark Mission Console: isometric house with 11 device lights, two independent Level 2 approval cards, and status log">
-
-*Mission Console v6 — agent monitoring and technical demonstration (`/?ui=v6`).*
+- **Regions:** `GET /api/regions` — Korea, the US average and six states, the UK, Germany,
+  France, Spain and Italy, each with its tariff, time-of-use pair and grid emission factor and
+  a source (`app/regions.py`). The Hub uses these presets for cost and CO₂ estimates; its
+  interface text is English.
 
 ---
 
@@ -349,7 +329,7 @@ their own.
 ## Quick start
 
 For the current hosted simulator demo, open
-<https://fsd-home-demo.duckdns.org/> (the hub; the console is at `/?ui=v6`).
+<https://fsd-home-demo.duckdns.org/hub/#home>.
 
 To run a local development copy:
 
