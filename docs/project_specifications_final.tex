@@ -47,7 +47,7 @@ tbrobo99@outlook.com}
 \maketitle
 
 \begin{abstract}
-Modern smart homes present usability and sustainability barriers when users must manage disconnected appliance apps, monitor indoor environmental hazards, and coordinate high-wattage operations. We propose \textbf{FSD-Home (Full Self-Driving Home Orchestration)}, a proactive orchestration system designed for inclusive, zero-labor, and energy-conscious living. By evaluating real-time IoT telemetry streams (ambient temperature, humidity decay, appliance power draw, and compressor duty cycles) alongside household schedules, FSD-Home predicts indoor environmental and energy risks---such as post-wash mold buildup, kitchen thermal spikes, and peak electricity surges---before they escalate. To ensure safety, sustainability, and user autonomy, the system introduces a Tesla-inspired Risk-Graded Framework: Level 1 eco-efficiency and environmental adjustments run automatically with plain-language updates, while Level 2 high-load or schedule-altering operations require explicit, per-action user approval via a touch-first, accessible interface overlay backed by an append-only audit trail. Since the specification milestone the system has also become an energy-budget agent: the household sets a monthly energy budget (kWh) and, optionally, a maximum instantaneous load (kW) once, and inside these limits the agent controls energy loads on its own. One gate returns ALLOW, BLOCK or DELAY for every path that can start an appliance --- the proactive loop, chat and voice commands, the language-model tool loop, the raw control API and the scheduler --- and a movable load that does not fit now is booked for later instead of refused. In a one-week simulation, shifting chores out of the peak band cut the time-of-use cost by 8 percent, and the 3~kW limit removed every overload that a movable load caused.
+Modern smart homes present usability and sustainability barriers when users must manage disconnected appliance apps, monitor indoor environmental hazards, and coordinate high-wattage operations. We propose \textbf{FSD-Home (Full Self-Driving Home Orchestration)}, a proactive orchestration system designed for inclusive, zero-labor, and energy-conscious living. By evaluating real-time IoT telemetry streams (ambient temperature, humidity decay, appliance power draw, and compressor duty cycles) alongside household schedules, FSD-Home predicts indoor environmental and energy risks---such as post-wash mold buildup, kitchen thermal spikes, and peak electricity surges---before they escalate. To ensure safety, sustainability, and user autonomy, the system introduces a Tesla-inspired Risk-Graded Framework: Level 1 eco-efficiency and environmental adjustments run automatically with plain-language updates, while Level 2 high-load or schedule-altering operations require explicit, per-action user approval via a touch-first, accessible interface overlay backed by an append-only audit trail. Since the specification milestone the system has also become an energy-budget agent: the household sets a monthly energy budget (kWh) and, optionally, a maximum instantaneous load (kW) once, and inside these limits the agent controls energy loads on its own. One gate returns ALLOW, BLOCK or DELAY for every path that can start an appliance --- the proactive loop, chat and voice commands, the language-model tool loop, the raw control API and the scheduler --- and a movable load that does not fit now is booked for later instead of refused. When a start --- even one made at the appliance's own button --- would pass the load limit, the language model picks one of the plans the rules prepare: make room by easing other loads, book it for later, switch it back off, or go over by the least. In a one-week simulation, shifting chores out of the peak band cut the time-of-use cost by 8 percent, and the 3~kW limit removed every overload that a movable load caused.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -76,7 +76,7 @@ Current commercial tools offer strong single-device features: LG AI DD\textsuper
     \item \textbf{FR-5 (Fail-Safe Default \& Pre-Execution Safety Policy):} Enforce a 300-second approval expiration defaulting to safe standby, pre-execution state/risk revalidation, cooktop presence and auto-off safeguards, and dryer restart reminders.
     \item \textbf{FR-6 (Structured Append-Only Audit Trail):} Maintain an immutable SQLite \texttt{audit\_log} linking risk triggers, per-action approvals (\texttt{approval\_id}), and actual device execution outcomes.
     \item \textbf{FR-7 (Energy \& Environment Savings Report):} Estimate, from executed actions in the audit trail only, the energy saved (kWh), peak energy shifted (kWh), cost saved (local currency) and CO$_2$ avoided (kg) for today and this week, priced for the household's country or state, and show them as labelled estimates with their assumptions.
-    \item \textbf{FR-8 (Energy Budget and Maximum Load Limit):} Let the household set a monthly energy budget (kWh) and an optional maximum instantaneous load (kW). Before any appliance is started or its load raised, on every control path, decide ALLOW, BLOCK or DELAY: block what does not fit the remaining budget or lies outside autonomous authority (oven, cooktop); move a not-yet-running washer, dryer or dishwasher out of the peak band or past the load limit and start it later by itself; re-check a booked start when it comes due; refuse a start when the budget cannot be read (fail closed); and record every verdict with its source and, for a model decision, the actual prompt, input and output.
+    \item \textbf{FR-8 (Energy Budget and Maximum Load Limit):} Let the household set a monthly energy budget (kWh) and an optional maximum instantaneous load (kW). Before any appliance is started or its load raised, on every control path, decide ALLOW, BLOCK or DELAY: block what does not fit the remaining budget or lies outside autonomous authority (oven, cooktop); move a not-yet-running washer, dryer or dishwasher out of the peak band or past the load limit and start it later by itself; re-check a booked start when it comes due; when a start --- including one made by hand at the appliance --- would pass the load limit, let a load planner list every safe plan and the language model choose one, the plans and their resulting load being computed in code; refuse a start when the budget cannot be read (fail closed); and record every verdict with its source and, for a model decision, the actual prompt, input and output.
 \end{itemize}
 
 \subsection{Non-Functional Requirements (NFR)}
@@ -339,6 +339,7 @@ Sampling by elapsed time rather than by tick count means a paused process does n
 \STATE \quad $est \leftarrow P_d \times h_d$ \COMMENT{rated W $\times$ nominal hours}
 \STATE \quad \textbf{if} strict $\land\ est > B - E_{\text{month}}$ \textbf{then return} BLOCK
 \STATE \quad \textbf{if} strict $\land\ L_{\max} \land$ start $\land\ \lnot$running $\land\ d \notin$ exempt $\land\ L + P_d > L_{\max}$ \textbf{then}
+\STATE \quad \quad \COMMENT{next two lines: the rules' default; with the load planner see Table~\ref{tab:plans}}
 \STATE \quad \quad \textbf{if} $d \in$ movable \textbf{then return} DELAY(off-peak start if peak, else $\geq$30 min)
 \STATE \quad \quad \textbf{if} channel $\neq$ engine \textbf{then return} BLOCK \COMMENT{switch something off}
 \STATE \quad \textbf{if} band $=$ peak $\land\ d \in$ movable $\land$ start $\land\ \lnot$running \textbf{then return} DELAY(off-peak)
@@ -357,15 +358,36 @@ Sampling by elapsed time rather than by tick count means a paused process does n
 \label{tab:verdicts}
 \centering
 \footnotesize
-\begin{tabular}{p{2.7cm}p{2.3cm}p{2.3cm}}
+\begin{tabular}{L{2.7cm}L{2.3cm}L{2.3cm}}
 \toprule
 \textbf{Load} & \textbf{Over budget} & \textbf{Over kW limit / at peak} \\
 \midrule
-Washer, dryer, dishwasher (not running) & BLOCK & DELAY: off-peak, or $\geq$30 min later \\
-Other user-started loads & BLOCK & BLOCK over the limit; allowed at peak \\
-AC, fridge, purifier, range hood & BLOCK & never limited \\
+Washer, dryer, dishwasher, Styler (not running) & BLOCK & DELAY, or make room (Table~\ref{tab:plans}) \\
+Other user-started loads & BLOCK & make room, else BLOCK; allowed at peak \\
+AC, fridge, purifier, range hood & BLOCK & never refused; room made first \\
 Oven, cooktop (autonomous) & BLOCK & BLOCK \\
 Proactive risk response & BLOCK & not refused by the limit \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Load planner.} A gate that can only say ``not now'' is safe but blunt: a dryer may be fine to start if an air conditioner runs two degrees warmer, and a load started at the appliance's own button cannot be refused at all, only switched back off. When a start would pass $L_{\max}$, \texttt{budget.gate()} therefore hands the decision to \texttt{app/loadplan.py}. The planner lists every plan that is honest for this device and this moment (Table~\ref{tab:plans}), computes the steps of each and the whole-house load after it, and asks the language model to pick one by its identifier (Fig.~\ref{fig:prompt3}). Plans are built only from running loads that may give way, cheapest comfort change first: an air conditioner raised by 2~$^\circ$C (never above 28~$^\circ$C, never while the heat-stress risk is active), the dehumidifier switched off (never while the mold risk is active), and a Styler, wash, dryer or dishwasher paused and booked to finish later. The refrigerator, air purifier, range hood, oven and cooktop are never changed to make room. Without a model, or after a reply that names no listed plan, a fixed order decides: in the peak band DELAY before MAKE\_ROOM, otherwise MAKE\_ROOM before DELAY, then STOP\_BOOK, ALLOW\_OVER and STOP. The chosen plan runs through the Audit Gate like any other write, the household is told what changed (``To stay under your 3~kW limit, raised Living Room AC from 22$^\circ$ to 24$^\circ$, then started Balcony Dryer''), and the verdict is stored with its source and, for a model choice, the prompt, input and output. The proactive engine also watches for loads switched on by hand: when one takes the house over the limit, the same planner decides on the next tick (Use Case~16).
+
+\begin{table}[!t]
+\caption{Load-Planner Plans (when a start would pass $L_{\max}$)}
+\label{tab:plans}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{L{2.25cm}L{3.0cm}L{2.45cm}}
+\toprule
+\textbf{Plan} & \textbf{What changes} & \textbf{Offered when} \\
+\midrule
+MAKE\_ROOM & ease other running loads, then start & enough can give way \\
+DELAY & not now; booked for off-peak or $\geq$30 min & movable, asked for \\
+STOP\_BOOK & switched back off and booked & movable, started by hand \\
+STOP & not started / switched back off & other refusable loads \\
+ALLOW\_OVER & shed what can be shed, start, over by the least & cooling, fridge, air; risk responses \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -462,6 +484,54 @@ overridden into a start.
 \label{fig:prompt2}
 \end{figure}
 
+\begin{figure}[!t]
+\scriptsize
+\textbf{System prompt} (\texttt{PLAN\_SYSTEM}, \texttt{app/loadplan.py})
+\begin{verbatim}
+You are the load planner of a home energy agent. The
+household set a maximum whole-house load in kW. A start
+would take the house over it. The rules have prepared
+the possible plans; each lists exactly what would
+change and the whole-house load after it.
+
+Choose ONE plan by its id. Unless the facts say
+otherwise, prefer:
+- in the peak price band, moving a movable load to
+  later;
+- otherwise, keeping the household's request by making
+  room with the smallest comfort change;
+- refusing, or switching off, only what can wait;
+- when going over cannot be avoided, the plan that
+  goes over by the least.
+
+Never choose a plan that is not listed. You cannot
+execute anything yourself.
+Answer with JSON only and nothing else:
+{"plan": "P1", "reason": "one short clause"}
+\end{verbatim}
+\textbf{Input} (example) \hfill \textbf{Reply} (example)
+\begin{verbatim}
+Limit: 3 kW. House now: 1.80 kW.
+Request: Balcony Dryer (dryer), 1.40 kW, started by
+the household (app control).
+Price band: peak. Someone home: True.
+Risks above 50: none.
+Plans:
+- P1: raise Bedroom AC from 22 to 24 C; switch off
+  Balcony Dehumidifier; then start Balcony Dryer
+  (house after: 2.86 kW)
+- P2: do not start Balcony Dryer now; book it for
+  22:00 (house after: 1.8 kW)
+-> {"plan": "P2", "reason": "peak band; it can wait"}
+\end{verbatim}
+\textbf{Validation} (in code): not JSON or timeout $\rightarrow$ fixed order (\texttt{rules\_fallback}); an id not listed $\rightarrow$ fixed order (\texttt{rules\_override}); steps run through the Audit Gate; a booking is re-checked when due.
+\vspace{-4pt}
+\caption{The load planner's prompt, an input built for one call, and the checks on the reply. The model only picks an identifier; the plans and their loads come from code.}
+\label{fig:prompt3}
+\end{figure}
+
+The load planner (Fig.~\ref{fig:prompt3}) follows the same design with a narrower question. The rules have already written out each plan with the exact steps and the load after it, so the model is not asked whether a start fits --- code knows that --- but which honest trade-off to take: start now by easing other loads, or wait. Its answer is one identifier; anything else falls back to the fixed order. Making the model pick from code-built plans, rather than describe an action, keeps every possible outcome inside what the rules allow, and lets the same choice be made without the model.
+
 \subsection{Control Flow and Algorithmic Execution}
 Algorithm~\ref{alg:control} defines the 1~Hz orchestration loop, per-action Level 2 approval queuing, and pre-execution revalidation.
 
@@ -539,6 +609,7 @@ Table~\ref{tab:dirs} lists the source tree. The core runtime uses only the Pytho
 \texttt{app/proactive.py} & Proactive Engine: loop, revalidation, interlocks, prompt \\
 \texttt{app/approval.py} & Approval Queue: per-action requests, 300~s expiry \\
 \texttt{app/budget.py} & Energy Budget Gate: \texttt{accrue()}, \texttt{can\_start()}, \texttt{gate()} (FR-8) \\
+\texttt{app/loadplan.py} & Load planner: plans over the kW limit, model choice, fixed order (FR-8) \\
 \texttt{app/savings.py}, \texttt{regions.py} & Savings Report and 13 regional presets (FR-7) \\
 \texttt{app/audit.py}, \texttt{db.py} & Audit Gate and SQLite with append-only triggers \\
 \texttt{app/auth.py}, \texttt{events.py} & Login gate; Server-Sent Event bus (NFR-3) \\
@@ -547,10 +618,10 @@ Table~\ref{tab:dirs} lists the source tree. The core runtime uses only the Pytho
 \texttt{app/server.py} & HTTP server: REST API and static files \\
 \texttt{app/agent.py}, \texttt{nlu.py}, \texttt{ko.py}, \texttt{chat.py}, \texttt{tools.py}, \texttt{agent\_loop.py}, \texttt{scheduler.py} & Conversational agent: commands, schedules, conversation \\
 \texttt{app/config.py}, \texttt{build.py} & Defaults, \texttt{config.json}, build stamp \\
-\texttt{app/devices/} & \texttt{DeviceAdapter}, \texttt{MockAdapter} (11 appliances), \texttt{ThinQAdapter} (dry run) \\
+\texttt{app/devices/} & \texttt{DeviceAdapter}, \texttt{MockAdapter} (12 appliances), \texttt{ThinQAdapter} (dry run) \\
 \texttt{app/web/hub/} & Default interface: Home, Devices, Energy, Activity, Menu \\
 \texttt{app/web/soft/}, \texttt{index.html} & Earlier Figma interface (six languages); console \\
-\texttt{tests/} & 443 unit tests (Windows and Linux, Python 3.10--3.13) \\
+\texttt{tests/} & 463 unit tests (Windows and Linux, Python 3.10--3.13) \\
 \texttt{eval/} & Intent-parser regression, latency, simulated week (FR-8) \\
 \texttt{docs/} & This paper, figures, screenshots \\
 \bottomrule
@@ -593,7 +664,7 @@ Every action it runs on its own first passes \texttt{budget.gate()}; a DELAY bec
 
 \subsection{Device Adapters (\texttt{app/devices/})}
 \textbf{Purpose.} Hide the difference between simulated and real appliances.
-\textbf{Functionality.} \texttt{DeviceAdapter} defines \texttt{list\_devices()}, \texttt{get\_state()} and \texttt{apply()}. \texttt{MockAdapter} simulates eleven appliances and persists their state under \texttt{DATA\_DIR}; \texttt{ThinQAdapter} maps the same actions onto the LG ThinQ Connect SDK and runs in dry-run mode by default, because real-device payloads must be calibrated per model \cite{lgspec2026}.
+\textbf{Functionality.} \texttt{DeviceAdapter} defines \texttt{list\_devices()}, \texttt{get\_state()} and \texttt{apply()}. \texttt{MockAdapter} simulates twelve appliances (the Styler was added for the load planner) and persists their state under \texttt{DATA\_DIR}; \texttt{ThinQAdapter} maps the same actions onto the LG ThinQ Connect SDK and runs in dry-run mode by default, because real-device payloads must be calibrated per model \cite{lgspec2026}.
 
 \subsection{HTTP Server and Web UI (\texttt{app/server.py}, \texttt{app/web/})}
 \textbf{Purpose.} Give the household one accessible screen (FR-4).
@@ -748,7 +819,7 @@ These paths are exercised by unit tests in \texttt{tests/test\_fr456.py}.
 \begin{enumerate}
     \item Start the system with the model pointed at an unreachable address: \texttt{LLM\_BASE\_URL=http://127.0.0.1:9 python run.py --scenario oven}.
     \item The engine logs \texttt{proactive.decide\_fallback} and the rules choose the Level~1 actions. Questions, revalidation, the interlock and the audit trail behave exactly as above.
-    \item \texttt{python -m unittest discover -s tests} (443 tests) and \texttt{python -m eval.run} verify the same behaviour with no network access; the same suite runs on Windows and Linux with Python 3.10, 3.12 and 3.13 in GitHub Actions.
+    \item \texttt{python -m unittest discover -s tests} (463 tests) and \texttt{python -m eval.run} verify the same behaviour with no network access; the same suite runs on Windows and Linux with Python 3.10, 3.12 and 3.13 in GitHub Actions.
 \end{enumerate}
 
 \subsection{Use Case 11: What the House Saved}
@@ -810,7 +881,7 @@ These paths are exercised by unit tests in \texttt{tests/test\_fr456.py}.
 \textbf{Satisfies:} FR-8 (kW limit, DELAY, due-job re-check).
 \begin{enumerate}
     \item In the \emph{Energy} tab enter 3 in \emph{Max kW limit} and press \emph{Set limit}, or \texttt{POST /api/budget \{"max\_kw": 3.0\}}. The limit is written to \texttt{audit\_log} as a configuration change.
-    \item With the house drawing 1.8~kW, tap the dryer's power button (or say ``turn on the dryer''). The dryer's 1.4~kW would take the house to 3.2~kW, so the house answers ``Not now. The house is drawing 1.8~kW and Balcony Dryer would take it to 3.2~kW, over your 3~kW limit. Booked for 00:00; it will start by itself then if it fits.'' and the card shows the booking (Fig.~\ref{fig:uc14}). Outside the peak band, as here, the booking is the next half hour at least 30 minutes ahead; inside it, the start of the off-peak band.
+    \item With the house drawing 1.8~kW, tap the dryer's power button (or say ``turn on the dryer''). The dryer's 1.4~kW would take the house to 3.2~kW, so the house answers ``Not now. The house is drawing 1.8~kW and Balcony Dryer would take it to 3.2~kW, over your 3~kW limit. Booked for 00:00; it will start by itself then if it fits.'' and the card shows the booking (Fig.~\ref{fig:uc14}). Inside the peak band the booking is the start of the off-peak band; outside it, the next half hour at least 30 minutes ahead --- unless another running load can give way, in which case the load planner may make room and start the dryer instead (Table~\ref{tab:plans}).
     \item When the job comes due the gate runs again with the load at that moment. If the house is still too busy the job moves another 30 minutes and the user is told (``still does not fit under 3~kW \ldots\ Trying again at 22:30''); after six hours it reports that the dryer did not start. A booking is never permission to exceed the limit later.
     \item A load that cannot wait (e.g.\ the dehumidifier) is refused over the limit with ``switch something off first or raise the limit''; cooling, the refrigerator and air cleaning are never limited.
 \end{enumerate}
@@ -857,6 +928,16 @@ Average wait (min) & 0 & 104 & 142 \\
 \caption{Use Case 15: whole-house load on the same day in the three runs. Peak shifting alone (middle) piles the chores up at 22:00; the 3~kW limit (bottom) staggers them. The spike near 19:00 is cooking and cooling, which FSD may not move.}
 \label{fig:uc15}
 \end{figure}
+
+\subsection{Use Case 16: A Dryer Started by Hand Over the Limit}
+\textbf{Satisfies:} FR-8 (load planner, every control path), FR-6.
+\begin{enumerate}
+    \item With a 3~kW limit set, choose \emph{Demo situations} $\rightarrow$ \emph{Peak rate}; after the house raises the AC and pauses the wash it draws about 1.8~kW.
+    \item In \emph{Menu} $\rightarrow$ \emph{Started by hand}, choose \emph{Someone starts the dryer}. This stands for the appliance's own power button: it reaches the simulator directly and passes neither the app nor the gate.
+    \item On the next tick the proactive engine sees the dryer switched on and the house at 3.2~kW. The load planner lists the plans for a movable load started by hand --- make room if other loads can give way, otherwise switch it off and book it --- and one is chosen (by the model, or by the fixed order without one).
+    \item Here nothing else can give way enough, so the dryer is switched back off and booked. \emph{Activity} shows ``Moved to later: over the kW limit --- Balcony Dryer started by hand: that would have taken the house over your 3~kW limit, so I will switch Balcony Dryer off and start it again at 15:00'' and ``Switched off to stay under the kW limit --- did it on its own''; the booking appears in the \emph{Energy} tab and is re-checked when due. \emph{Recent decisions} shows the verdict as STOP\_BOOK with its reason and source; the planner's prompt, input and output are kept with the decision in \texttt{energy\_decisions} and \texttt{audit\_log}, not printed in the timeline.
+    \item The risks are judged again after the switch-off, so the kitchen does not ask to stop a dryer that is already off; a pending switch-off question that the house has already carried out is closed without executing anything. These paths are tested in \texttt{tests/test\_loadplan.py} and \texttt{tests/test\_demo\_glitches.py}.
+\end{enumerate}
 
 \section{Software Installation Guide}
 Not required for this milestone. The repository README lists the commands: Python~3.10 or later, \texttt{python run.py}, then open \texttt{http://127.0.0.1:8848}.
