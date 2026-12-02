@@ -247,23 +247,23 @@ def _joined(steps: list[dict]) -> str:
     return done[0] if len(done) == 1 else ", ".join(done[:-1]) + " and " + done[-1]
 
 
-def describe(plan: dict, cap_kw: float) -> str:
+def describe(plan: dict, cap_kw: float, limit: str = "limit") -> str:
     """One plain sentence for the household."""
     k = plan["kind"]
     if k == MAKE_ROOM:
-        return (f"To stay under your {cap_kw:g} kW limit I {_joined(plan['steps'])} "
+        return (f"To stay under your {cap_kw:g} kW {limit} I {_joined(plan['steps'])} "
                 f"(house at {plan['after_kw']} kW).")
     if k == OVER:
         shed = f"I {_joined(plan['steps'])}, but " if plan["steps"] else ""
         over = max(0.0, plan["after_kw"] - cap_kw)
         return (f"This could not wait: {shed}the house is at {plan['after_kw']} kW, "
-                f"{over:.2f} kW over your {cap_kw:g} kW limit -- as low as I could keep it.")
+                f"{over:.2f} kW over your {cap_kw:g} kW {limit} -- as low as I could keep it.")
     if k == STOP_BOOK:
-        return f"That would have taken the house over your {cap_kw:g} kW limit, so I will {plan['text']}."
+        return f"That would have taken the house over your {cap_kw:g} kW {limit}, so I will {plan['text']}."
     if k == STOP:
-        return f"That would have taken the house over your {cap_kw:g} kW limit, so I will {plan['text']}."
+        return f"That would have taken the house over your {cap_kw:g} kW {limit}, so I will {plan['text']}."
     if k == DELAY:
-        return f"Not now: {plan['text']} (limit {cap_kw:g} kW)."
+        return f"Not now: {plan['text']} ({limit} {cap_kw:g} kW)."
     return plan["text"]
 
 

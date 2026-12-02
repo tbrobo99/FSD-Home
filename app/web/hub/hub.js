@@ -61,6 +61,7 @@ const t = (k) => (T.en[k] !== undefined ? T.en[k] : k);
 
 /* What each whitelisted action is called, and how it reads once done. */
 const ACTION = {
+  extreme_eco_ac: ["Ease the AC to 26° (Extreme saving)", "AC eased to 26° for the peak (Extreme saving)"],
   stop_by_hand_start: ["Switch off a by-hand start", "Switched off to stay under the kW limit"],
   make_room: ["Make room under the kW limit", "Changed to make room under the kW limit"],
   ventilate_washer: ["Air the washer drum", "Washer drum airing"], dehumidifier_on: ["Dehumidifier on", "Dehumidifier on"],
@@ -76,6 +77,24 @@ const REGIONS = [["KR", "Korea"], ["US", "United States (average)"], ["US-AZ", "
   ["US-FL", "Florida"], ["US-NY", "New York"], ["US-TX", "Texas"], ["US-WA", "Washington"], ["GB", "United Kingdom"],
   ["DE", "Germany"], ["FR", "France"], ["ES", "Spain"], ["IT", "Italy"]];
 const actName = (k) => (ACTION[k] || [k])[0];
+
+/* Extreme saving: one switch, what it does, and today's share of the budget. */
+function extremeCard(e, cap) {
+  const on = !!e.extreme;
+  const used = Number(e.today_used_kwh || 0), allow = Number(e.today_allowance_kwh || 0);
+  const tp = allow > 0 ? Math.min(100, (used / allow) * 100) : 0;
+  const peakCap = cap ? `${(cap * 0.7).toFixed(1)} kW at peak (70% of ${cap} kW)` : "70% of your max kW at peak";
+  return `<section class="card xs${on ? " on" : ""}">
+      <div class="sec"><h2>Extreme saving</h2>
+        <button class="switch" type="button" id="extremeToggle" role="switch" aria-checked="${on}" aria-label="Extreme saving"><i></i></button></div>
+      <span class="small muted">${on ? "On. The house saves harder:" : "Off. Turn it on to let the house save harder:"}</span>
+      <ul class="xs-list"><li>Power limit ${esc(peakCap)}</li><li>No chore left running into the peak</li>
+        <li>Cooling not set below 26°</li><li>Chores wait for tomorrow once today’s share is used</li></ul>
+      ${on ? `<span class="small muted">Today ${used.toFixed(1)} of ${allow.toFixed(1)} kWh</span>
+      <div class="bar ${used > allow ? "over" : tp > 80 ? "warn" : "ok"}"><i style="width:${tp}%"></i></div>` : ""}
+      <span class="tiny faint">Never touched: the fridge, air cleaning, cooking, cooling during heat stress, the dehumidifier during a mold risk.</span>
+    </section>`;
+}
 const actDone = (k) => (ACTION[k] || [])[1];
 const hhmm = (ts) => String(ts || "").slice(11, 16);
 const money = (v, s, digits) => {
@@ -189,7 +208,7 @@ function energyMini() {
   return `<button class="card" type="button" data-go="energy" style="text-align:left">
     <div class="sec"><h2>${t("month")}</h2><span class="small muted"><b>${e.used_kwh ?? "–"}</b> / ${e.budget_kwh ?? "–"} kWh</span></div>
     <div class="bar ${(e.used_pct || 0) > 100 ? "over" : pct > 80 ? "warn" : ""}"><i style="width:${pct}%"></i></div>
-    <span class="small muted">${t("now")} ${load.toFixed(1)} kW${cap} · ${band}</span></button>`;
+    <span class="small muted">${t("now")} ${load.toFixed(1)} kW${cap} · ${band}${e.extreme ? " · Extreme saving" : ""}</span></button>`;
 }
 
 function viewHome() {
@@ -283,6 +302,7 @@ function viewEnergy() {
       <div class="limit"><input id="maxkw" type="number" inputmode="decimal" min="0.5" max="50" step="0.1" placeholder="kW" value="${cap || ""}" aria-label="${t("maxkw")}">
         <button class="btn" type="button" id="saveCap">${t("setLimit")}</button></div>
     </section>
+    ${extremeCard(e, cap)}
     <section class="card"><div class="sec"><h2>${t("jobs")}</h2></div>
       <div class="list">${jobs.length ? jobs.map((j) => `<div class="item"><span class="item-ic">${ico("i-clock")}</span>
         <div><b>${esc(j.device_name)} · ${esc(String(j.next_run_at).slice(11, 16))}</b>
@@ -322,6 +342,8 @@ function auditItem(r) {
     case "device.started_by_hand": return ["plain", "i-power", "Switched on by hand", r.detail || ""];
     case "notification.dryer_restart": return ["plain", "i-check", "Kitchen cooled down", "You can restart the dryer"];
     case "scenario.reset": return ["plain", "i-sparkle", "Demo situation loaded", r.detail || ""];
+    case "energy.extreme_set": return ["plain", "i-bolt", /on$/.test(r.detail || "") ? "Extreme saving turned on" : "Extreme saving turned off", "Changed in the Energy tab"];
+    case "energy.max_kw_set": return ["plain", "i-bolt", "Max power limit changed", (r.detail || "").replace("max kW cap", "now")];
     default: return ["plain", "i-clock", r.event_type, r.detail || ""];
   }
 }
@@ -513,6 +535,12 @@ document.addEventListener("click", async (ev) => {
   if (el.dataset.scenario) {
     await api("/api/scenario", { method: "POST", body: JSON.stringify({ name: el.dataset.scenario }) }).catch(() => {});
     toast(t("sc")[el.dataset.scenario]); return go("home");
+  }
+  if (el.id === "extremeToggle") {
+    const on = el.getAttribute("aria-checked") !== "true";
+    const r = await api("/api/budget", { method: "POST", body: JSON.stringify({ extreme: on }) }).catch(() => ({}));
+    toast(r.error || (r.extreme ? "Extreme saving is on" : "Extreme saving is off"));
+    return refresh();
   }
   if (el.id === "saveCap") {
     const v = $("#maxkw").value.trim();

@@ -137,7 +137,7 @@ class Agent:
                     # is exactly when instead — no extra question to answer.
                     return v, (f"Not now. The house is drawing {v['load_kw']:.1f} kW and "
                                f"{v['device']} would take it to {v['after_kw']:.1f} kW, "
-                               f"over your {v['max_kw']:g} kW limit. Booked for "
+                               f"over your {v['max_kw']:g} kW {v.get('limit_name', 'limit')}. Booked for "
                                f"{when_short}; it will start by itself then if it "
                                f"fits (job {job}).")
                 return v, (f"I did not start {v['device']} now — {v['reason']}. "

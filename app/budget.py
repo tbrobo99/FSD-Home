@@ -50,6 +50,14 @@ NOMINAL_HOURS = {
 # own risk responses. Off until the user sets a limit.
 CAP_EXEMPT = frozenset({"refrigerator", "air_conditioner", "air_purifier", "range_hood"})
 CAP_RETRY_MINUTES = 30
+
+# Extreme saving mode (opt-in, on top of Strict Mode). The household asks the
+# house to save harder: a tighter kW limit in the peak band, no chore running
+# into the peak, cooling not set below 26 °C, and a daily share of the monthly
+# budget. Safety is unchanged: the fridge, air cleaning, cooking, cooling
+# during heat stress and the dehumidifier during a mold risk are never touched.
+EXTREME_PEAK_FACTOR = 0.7
+EXTREME_MIN_COOL_C = 26
 CAP_MAX_RETRIES = 12          # 12 × 30 min = give up after 6 hours
 MAX_KW_RANGE = (0.5, 50.0)
 
@@ -136,6 +144,11 @@ def accrue(total_load_w: float, now: datetime | None = None,
             " WHERE period_key=?",
             (kwh, now.isoformat(timespec="seconds"), now.isoformat(timespec="seconds"), key),
         )
+        c.execute(
+            "INSERT INTO energy_daily (day, used_kwh) VALUES (?, ?)"
+            " ON CONFLICT(day) DO UPDATE SET used_kwh=used_kwh+excluded.used_kwh",
+            (now.date().isoformat(), kwh),
+        )
 
 
 def state(now: datetime | None = None, cfg: dict | None = None,
@@ -160,7 +173,58 @@ def state(now: datetime | None = None, cfg: dict | None = None,
         "updated_at": row.get("updated_at"),
         "max_kw": max_kw(cfg),
         "load_kw": None if _last_load_w is None else round(_last_load_w / 1000.0, 2),
+        "extreme": extreme(cfg),
+        "peak_cap_kw": (round(max_kw(cfg) * EXTREME_PEAK_FACTOR, 2)
+                        if extreme(cfg) and max_kw(cfg) else None),
+        **pacing(now, cfg),
     }
+
+
+def extreme(cfg: dict | None = None) -> bool:
+    """Is Extreme saving on? A value set in the app wins over config.json."""
+    try:
+        with db.conn() as c:
+            row = c.execute("SELECT value FROM energy_settings WHERE key='extreme'").fetchone()
+        if row is not None:
+            return row["value"] == "1"
+    except Exception:
+        pass
+    return bool(((cfg or {}).get("energy") or {}).get("extreme", False))
+
+
+def set_extreme(on: bool, now: datetime | None = None) -> bool:
+    now = now or datetime.now()
+    with db.conn() as c:
+        c.execute(
+            "INSERT INTO energy_settings (key, value, updated_at) VALUES ('extreme', ?, ?)"
+            " ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
+            ("1" if on else "0", now.isoformat(timespec="seconds")),
+        )
+    return bool(on)
+
+
+def today_used(now: datetime | None = None) -> float:
+    now = now or datetime.now()
+    try:
+        with db.conn() as c:
+            row = c.execute("SELECT used_kwh FROM energy_daily WHERE day=?",
+                            (now.date().isoformat(),)).fetchone()
+        return float(row["used_kwh"]) if row else 0.0
+    except Exception:
+        return 0.0
+
+
+def pacing(now: datetime | None = None, cfg: dict | None = None) -> dict:
+    """Today's fair share of the monthly budget: what was left when the day
+    began, spread evenly over the days left in the month (today included)."""
+    now = now or datetime.now()
+    row = _ensure_period(now, cfg)
+    today = today_used(now)
+    before_today = max(0.0, float(row["used_kwh"]) - today)
+    nxt = (now.replace(day=28) + timedelta(days=4)).replace(day=1)
+    days_left = (nxt.date() - now.date()).days
+    allowance = max(0.0, float(row["budget_kwh"]) - before_today) / max(1, days_left)
+    return {"today_used_kwh": round(today, 3), "today_allowance_kwh": round(allowance, 3)}
 
 
 def max_kw(cfg: dict | None = None) -> float | None:
@@ -332,11 +396,32 @@ def can_start(adapter, device_id: str, actions: list[dict], *,
                 "reason": (f"estimated {est:.2f} kWh exceeds "
                            f"{s['remaining_kwh']:.2f} kWh remaining this month")}
 
+    ext = s["strict_mode"] and extreme(cfg)
+    # The demonstration's "peak rate" situation sets the band in the simulator;
+    # Extreme saving honours it as well as the clock.
+    ext_peak = ext and (band == "peak" or _house.get("tariff") == "peak")
+    movable_start = (dev.get("type") in DELAYABLE and starts and not _is_running(dev))
+
+    # Extreme saving 1: a daily share of the monthly budget. A chore that would
+    # take today past its share waits for tomorrow; nothing else is refused.
+    if ext and movable_start and est > 0:
+        p = pacing(now, cfg)
+        if p["today_used_kwh"] + est > p["today_allowance_kwh"]:
+            when = (now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+            return {**base, "decision": DELAY, "label": "DELAY",
+                    "reason": (f"Extreme saving: today's share of the budget is "
+                               f"{p['today_allowance_kwh']:.1f} kWh and {p['today_used_kwh']:.1f} kWh "
+                               f"is used; booked for tomorrow {when:%H:%M}"),
+                    "scheduled_at": when.isoformat(timespec="minutes"), "extreme": "pacing"}
+
     # Max kW cap: would this start push the whole house over the user's limit?
     # The load planner (app/loadplan.py) prepares every honest plan -- make
     # room, delay, refuse, or go over as little as possible -- and the model,
     # or the fixed rule order without one, picks one.
     cap = max_kw(cfg)
+    if cap and ext_peak:
+        # Extreme saving 2: a tighter limit while electricity is dearest.
+        cap = round(cap * EXTREME_PEAK_FACTOR, 2)
     load = _last_load_w if load_w is None else float(load_w)
     if (s["strict_mode"] and cap and starts and load is not None
             and not _is_running(dev)):
@@ -345,6 +430,8 @@ def can_start(adapter, device_id: str, actions: list[dict], *,
         if after_kw > cap:
             return _plan_over_cap(adapter, dev, add, load, cap, band, now, R,
                                   channel, cfg, {**base, "limit": "max_kw", "max_kw": cap,
+                                                 **({"limit_name": "peak limit (Extreme saving)"}
+                                                    if cap != max_kw(cfg) else {}),
                                                  "load_kw": round(load / 1000.0, 2),
                                                  "after_kw": round(after_kw, 2)})
 
@@ -356,12 +443,51 @@ def can_start(adapter, device_id: str, actions: list[dict], *,
                 "reason": f"peak band; moved to off-peak at {when.strftime('%H:%M')}",
                 "scheduled_at": when.isoformat(timespec="minutes")}
 
+    # Extreme saving 3: a chore that would still be running when the peak
+    # starts is moved past it, not only one started inside it.
+    if ext and movable_start and band != "peak" and R.get("peak_hours"):
+        try:
+            a = int(str(R["peak_hours"]).split("-")[0])
+        except (ValueError, IndexError):
+            a = None
+        if a is not None:
+            peak_start = now.replace(hour=a, minute=0, second=0, microsecond=0)
+            run_end = now + timedelta(hours=NOMINAL_HOURS.get(dev.get("type", ""), 1.0))
+            if now < peak_start < run_end:
+                when = _offpeak_time(now, R)
+                return {**base, "decision": DELAY, "label": "DELAY",
+                        "reason": (f"Extreme saving: it would still be running when the peak "
+                                   f"starts at {peak_start:%H:%M}; booked for {when:%H:%M}"),
+                        "scheduled_at": when.isoformat(timespec="minutes"), "extreme": "spill"}
+
     return {**base, "decision": ALLOW, "reason": "within budget"}
+
+
+def eco_setpoints(dev: dict | None, actions: list[dict]) -> str | None:
+    """Extreme saving 4: cooling is not set below 26 °C. Changes `actions` in
+    place (every caller then sends the changed command) and says what changed."""
+    if not dev or dev.get("type") != "air_conditioner":
+        return None
+    mode = next((a.get("value") for a in actions if a.get("action") == "mode"), None) \
+        or (dev.get("state") or {}).get("mode") or "cool"
+    if mode not in ("cool", "auto", "dry"):
+        return None
+    for a in actions:
+        if a.get("action") == "temperature":
+            try:
+                t = float(a.get("value"))
+            except (TypeError, ValueError):
+                continue
+            if t < EXTREME_MIN_COOL_C:
+                a["value"] = EXTREME_MIN_COOL_C
+                return (f"Extreme saving: cooling set to {EXTREME_MIN_COOL_C}° "
+                        f"instead of {t:g}°.")
+    return None
 
 
 # What the engine last saw: risks above threshold and presence. The planner
 # uses it to keep cooling during heat stress and the dehumidifier during mold.
-_house = {"firing": set(), "user_home": None}
+_house = {"firing": set(), "user_home": None, "tariff": None}
 
 
 def adjust_load(delta_w: float) -> None:
@@ -372,9 +498,10 @@ def adjust_load(delta_w: float) -> None:
         _last_load_w = max(0.0, _last_load_w + float(delta_w))
 
 
-def observe(firing: set[str], user_home: bool | None) -> None:
+def observe(firing: set[str], user_home: bool | None, tariff: str | None = None) -> None:
     _house["firing"] = set(firing)
     _house["user_home"] = user_home
+    _house["tariff"] = tariff
 
 
 def _plan_over_cap(adapter, dev, add, load, cap, band, now, region, channel, cfg, over):
@@ -393,8 +520,9 @@ def _plan_over_cap(adapter, dev, add, load, cap, band, now, region, channel, cfg
                                      "chat": "the household (command)", "tool": "the household (command)",
                                      "manual": "the household (app control)"}.get(channel, channel))
     plan, source, trace = loadplan.choose(cfg, plans, facts, band)
+    lim = over.get("limit_name", "limit")
     why = (f"starting it would take the house to {over['after_kw']:.1f} kW, "
-           f"over your {cap:g} kW limit")
+           f"over your {cap:g} kW {lim}")
     extra = {"plan": plan["kind"], "plan_text": plan["text"], "source": source, "trace": trace,
              "plan_after_kw": plan["after_kw"]}
     k = plan["kind"]
@@ -404,7 +532,7 @@ def _plan_over_cap(adapter, dev, add, load, cap, band, now, region, channel, cfg
     if k == loadplan.STOP:
         return {**over, **extra, "decision": BLOCK, "label": "BLOCK",
                 "reason": why + "; switch something off first or raise the limit"}
-    note = loadplan.describe(plan, cap)
+    note = loadplan.describe(plan, cap, lim)
     if k == loadplan.MAKE_ROOM:
         return {**over, **extra, "decision": ALLOW, "label": "MAKE_ROOM",
                 "reason": note, "pre_steps": plan["steps"], "note": note}
@@ -452,8 +580,19 @@ def gate(adapter, device_id: str, actions: list[dict], *,
     holds for everything that actually reaches an adapter.
     """
     now = now or datetime.now()
+    eco = None
+    if channel != "engine" and extreme(cfg) and state(now, cfg, region)["strict_mode"]:
+        # The house's own risk responses (heat-stress cooling, kitchen
+        # pre-cooling) keep their setpoints; household commands are eased.
+        try:
+            eco = eco_setpoints(adapter.get_device(device_id), actions)
+        except Exception:
+            eco = None
     v = can_start(adapter, device_id, actions, now=now, cfg=cfg, region=region,
                   channel=channel)
+    if eco:
+        v["note"] = (eco + " " + v["note"]) if v.get("note") else eco
+        v["reason"] = f"{v['reason']}; {eco}"
     trace = v.get("trace") or {}
     record_decision(
         v.get("label", v["decision"]), v.get("source", judge), device_id, v["reason"],
