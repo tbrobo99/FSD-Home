@@ -196,6 +196,23 @@ class ApprovalQueue:
                    detail=f"{reason}; nothing executed")
         return closed
 
+    def close_done(self, is_done) -> list[Approval]:
+        """Close pending requests whose action has already happened.
+
+        `is_done(approval) -> bool` is asked about each pending request; the
+        ones it accepts are closed as expired, executing nothing, so the user
+        is not asked to switch off something that is already off.
+        """
+        with self._lock:
+            closed = [a for a in self._items.values()
+                      if a.status == "pending" and is_done(a)]
+            for ap in closed:
+                ap.status = "expired"
+        for ap in closed:
+            _audit("approval.expired", ap, device_id=_device_of(ap),
+                   detail="already done before an answer; nothing executed")
+        return closed
+
     def expire_due(self, now: datetime | None = None) -> list[Approval]:
         """Close everything past its deadline. Nothing is executed; that is the point."""
         now = now or datetime.now()

@@ -61,6 +61,8 @@ const t = (k) => (T.en[k] !== undefined ? T.en[k] : k);
 
 /* What each whitelisted action is called, and how it reads once done. */
 const ACTION = {
+  stop_by_hand_start: ["Switch off a by-hand start", "Switched off to stay under the kW limit"],
+  make_room: ["Make room under the kW limit", "Changed to make room under the kW limit"],
   ventilate_washer: ["Air the washer drum", "Washer drum airing"], dehumidifier_on: ["Dehumidifier on", "Dehumidifier on"],
   purifier_on: ["Air purifier on", "Air purifier on"], ventilate_kitchen: ["Range hood on", "Range hood on"],
   precool_kitchen: ["Pre-cool the kitchen", "Kitchen pre-cooling to 24°"], stop_dryer: ["Stop the dryer", "Dryer stopped — restart it whenever you like"],
@@ -306,7 +308,7 @@ function auditItem(r) {
     case "approval.expired": return ["plain", "i-clock", `No answer: ${act}`, "Nothing changed"];
     case "action.executed": {
       const who = r.approval_id ? "You said yes" : r.channel === "safety-interlock" ? "Safety rule"
-        : r.channel === "engine" ? "Did it on its own" : "From the app";
+        : r.channel === "engine" || r.channel === "planner" ? "Did it on its own" : "From the app";
       return ["ok", "i-check", actDone(r.action_kind) || `Done: ${act}`, [who, req].filter(Boolean).join(" · ")];
     }
     case "action.failed": return ["bad", "i-x", `${act || "—"} didn't respond`, r.detail || ""];
@@ -314,7 +316,9 @@ function auditItem(r) {
     case "energy.decision": return [/^(BLOCK|STOP)/.test(r.detail || "") ? "bad" : /^(DELAY|ALLOW_OVER)/.test(r.detail || "") ? "warn" : "ok", "i-bolt",
       { MAKE_ROOM: "Made room under the kW limit", ALLOW_OVER: "Kept the overshoot small", STOP: "Switched off: over the kW limit",
         STOP_BOOK: "Moved to later: over the kW limit", BLOCK: "Did not start", DELAY: "Booked for later" }[(r.detail || "").split(" ")[0]] || "Energy check",
-      (r.detail || "").replace(/^\S+ \S+?: /, "")];
+      // The audit row keeps the model's prompt, input and output (FR-8); the
+      // timeline shows only the sentence meant for the household.
+      (r.detail || "").replace(/^\S+ \S+?: /, "").replace(/\s*\[prompt=[\s\S]*$/, "")];
     case "device.started_by_hand": return ["plain", "i-power", "Switched on by hand", r.detail || ""];
     case "notification.dryer_restart": return ["plain", "i-check", "Kitchen cooled down", "You can restart the dryer"];
     case "scenario.reset": return ["plain", "i-sparkle", "Demo situation loaded", r.detail || ""];
