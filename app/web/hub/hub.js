@@ -378,7 +378,8 @@ function viewMenu() {
       <a class="menu-row" href="/?ui=v6" style="color:inherit;text-decoration:none"><span>${t("console")}</span>${ico("i-right", "ic sm")}</a>
     </section>
     <section class="card"><div class="sec"><h2>${t("demo")}</h2></div>
-      ${Object.entries(t("sc")).map(([k, v]) => `<button class="menu-row" type="button" data-scenario="${k}"><span>${esc(v)}</span>${ico("i-right", "ic sm")}</button>`).join("")}</section>
+      ${Object.entries(t("sc")).map(([k, v]) => `<button class="menu-row" type="button" data-scenario="${k}"><span>${esc(v)}</span>${ico("i-right", "ic sm")}</button>`).join("")}
+      <button class="menu-row" type="button" data-clearjobs="1"><span>Clear bookings</span>${ico("i-right", "ic sm")}</button></section>
     <section class="card"><div class="sec"><h2>${t("byHand")}</h2></div>
       <span class="tiny faint">As if someone pressed the appliance's own button. With a max kW limit set, the house reacts if this takes it over.</span>
       ${Object.entries(t("press")).map(([k, v]) => `<button class="menu-row" type="button" data-press="${k}"><span>${esc(v)}</span>${ico("i-right", "ic sm")}</button>`).join("")}</section>`;
@@ -502,6 +503,12 @@ document.addEventListener("click", async (ev) => {
   if (el.dataset.press) {
     const r = await api("/api/demo/press", { method: "POST", body: JSON.stringify({ device_id: el.dataset.press, on: true }) }).catch(() => ({}));
     toast(r.error || `${r.device} switched on by hand`); return go("home");
+  }
+  if (el.dataset.clearjobs) {
+    // Demo retakes: a loaded situation keeps earlier bookings, so a second
+    // "turn on the dryer" would only say "already booked".
+    const r = await api("/api/jobs/clear", { method: "POST", body: "{}" }).catch(() => ({}));
+    toast(`Cleared ${r.deleted || 0} booking${r.deleted === 1 ? "" : "s"}`); return go("home");
   }
   if (el.dataset.scenario) {
     await api("/api/scenario", { method: "POST", body: JSON.stringify({ name: el.dataset.scenario }) }).catch(() => {});
