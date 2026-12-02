@@ -61,6 +61,10 @@ const t = (k) => (T.en[k] !== undefined ? T.en[k] : k);
 
 /* What each whitelisted action is called, and how it reads once done. */
 const ACTION = {
+  advice_ac_warmer: ["Set the cooling warmer", "Cooling set to 26° (saving idea)"],
+  advice_ac_off_away: ["Switch the AC off while away", "AC off while nobody is home (saving idea)"],
+  advice_dehumidifier_off: ["Switch the dehumidifier off", "Dehumidifier off, no mold risk (saving idea)"],
+  advice_pause_and_book: ["Pause a chore until after the peak", "Chore paused until after the peak (saving idea)"],
   extreme_eco_ac: ["Ease the AC to 26° (Extreme saving)", "AC eased to 26° for the peak (Extreme saving)"],
   stop_by_hand_start: ["Switch off a by-hand start", "Switched off to stay under the kW limit"],
   make_room: ["Make room under the kW limit", "Changed to make room under the kW limit"],
@@ -232,6 +236,7 @@ function viewHome() {
       <div class="status-top"><i class="dot ${head[1]}"></i><div><b>${esc(head[0])}</b><span class="small muted">${esc(headline || t("calmSub"))}</span></div></div>
       <div class="risks">${scores.map(([k, v]) => `<div class="risk ${riskLevel(v)}"><b>${v}</b><span>${t(k)}</span>${quietFor(k) ? `<em class="quiet">${t("quiet")(quietFor(k))}</em>` : ""}</div>`).join("")}</div>
     </section>
+    ${ideasCard()}
     ${justNow()}
     <section class="card"><button class="sec" type="button" data-go="devices"><h2>${t("map")}</h2><span class="faint">${ico("i-right", "ic sm")}</span></button>
       <div class="plan">${plan}</div></section>
@@ -250,6 +255,20 @@ function quietFor(label) {
   return left > 60 && firing && !asking ? Math.ceil(left / 60) : 0;
 }
 
+/* Saving ideas waiting for an answer (Strict Mode). The AI picked them from
+   options the code built; nothing changes until "Yes". */
+function ideasCard() {
+  const ideas = (pro && pro.advice) || [];
+  if (!ideas.length) return "";
+  const byAi = ideas.some((i) => i.source === "llm");
+  return `<section class="card ideas"><div class="sec"><h2>Saving ideas</h2><span class="tiny faint">${byAi ? "picked by the AI" : "picked by the rules"}</span></div>
+    ${ideas.map((i) => `<div class="idea"><b>${esc(i.text.charAt(0).toUpperCase() + i.text.slice(1))}</b>
+      ${i.why ? `<span class="small muted">${esc(i.why)}</span>` : ""}
+      <span class="tiny faint">Saves about ${Number(i.saves_kw).toFixed(2)} kW · ${esc(i.symbol || "")}${Number(i.saves_per_hour || 0).toLocaleString()} an hour</span>
+      <div class="two"><button class="btn ghost" type="button" data-advice-dismiss="${esc(i.id)}">No</button><button class="btn" type="button" data-advice-accept="${esc(i.id)}">Yes</button></div></div>`).join("")}
+    <span class="tiny faint">Nothing changes until you say yes. With Extreme saving on, the house does these itself.</span></section>`;
+}
+
 /* Executed actions of the last 15 minutes, in plain words. */
 function justNow() {
   if (pro && (pro.pending_approvals || []).length) return "";
@@ -259,7 +278,7 @@ function justNow() {
   if (!rows.length) return "";
   return `<section class="card"><div class="sec"><h2>${t("justNow")}</h2></div>
     <div class="list">${rows.map((r) => `<div class="item"><span class="item-ic ok">${ico("i-check")}</span>
-      <div><b>${esc(actDone(r.action_kind))}</b><span class="small muted">${esc(r.approval_id ? "You said yes" : r.channel === "safety-interlock" ? "Safety rule" : "Did it on its own")} · ${esc(hhmm(r.ts))}</span></div></div>`).join("")}</div></section>`;
+      <div><b>${esc(actDone(r.action_kind))}</b><span class="small muted">${esc(whoDid(r))} · ${esc(hhmm(r.ts))}</span></div></div>`).join("")}</div></section>`;
 }
 
 function viewDevices() {
@@ -303,6 +322,10 @@ function viewEnergy() {
         <button class="btn" type="button" id="saveCap">${t("setLimit")}</button></div>
     </section>
     ${extremeCard(e, cap)}
+    <section class="card"><div class="sec"><h2>AI energy advisor</h2></div>
+      <span class="small muted">${e.extreme ? "Extreme saving is on: the AI picks savings and the house carries them out itself, inside your budget and power limit, then tells you." : "The AI looks for savings inside your budget and power limit and asks you before anything changes."}</span>
+      <button class="btn" type="button" id="askAdvice">Find saving ideas now</button>
+      <span class="tiny faint">It only picks from safe changes the house has listed: cooling a little warmer, the AC off while nobody is home, the dehumidifier off with no mold risk, a chore paused until after the peak.</span></section>
     <section class="card"><div class="sec"><h2>${t("jobs")}</h2></div>
       <div class="list">${jobs.length ? jobs.map((j) => `<div class="item"><span class="item-ic">${ico("i-clock")}</span>
         <div><b>${esc(j.device_name)} · ${esc(String(j.next_run_at).slice(11, 16))}</b>
@@ -313,6 +336,13 @@ function viewEnergy() {
         <div class="pill"><b>${w.co2_kg != null ? Number(w.co2_kg).toFixed(1) : "–"} kg</b><span>CO₂</span></div></div></section>
     <section class="card"><div class="sec"><h2>${t("decisions")}</h2></div>
       <div class="list">${decs.length ? decs.map((d) => `<div class="small"><span class="tag ${String(d.decision).toLowerCase()}">${esc(d.decision)}</span><b>${esc(deviceLabel(d.device_id))}</b> <span class="faint">${esc(String(d.ts || "").slice(11, 16))} · ${esc(d.source)}</span><div class="muted">${esc(d.reason)}</div></div>`).join("") : `<span class="empty">${t("noDecisions")}</span>`}</div></section>`;
+}
+
+function whoDid(r) {
+  if (r.channel === "advisor") return r.decision_source === "user" ? "You said yes to a saving idea"
+    : r.decision_source === "llm" ? "The AI's idea · did it on its own" : "Did it on its own";
+  return r.approval_id ? "You said yes" : r.channel === "safety-interlock" ? "Safety rule"
+    : r.channel === "engine" || r.channel === "planner" ? "Did it on its own" : "From the app";
 }
 
 function auditItem(r) {
@@ -327,8 +357,7 @@ function auditItem(r) {
     case "approval.declined": return ["plain", "i-x", `You said no: ${act}`, req];
     case "approval.expired": return ["plain", "i-clock", `No answer: ${act}`, "Nothing changed"];
     case "action.executed": {
-      const who = r.approval_id ? "You said yes" : r.channel === "safety-interlock" ? "Safety rule"
-        : r.channel === "engine" || r.channel === "planner" ? "Did it on its own" : "From the app";
+      const who = whoDid(r);
       return ["ok", "i-check", actDone(r.action_kind) || `Done: ${act}`, [who, req].filter(Boolean).join(" · ")];
     }
     case "action.failed": return ["bad", "i-x", `${act || "—"} didn't respond`, r.detail || ""];
@@ -342,6 +371,9 @@ function auditItem(r) {
     case "device.started_by_hand": return ["plain", "i-power", "Switched on by hand", r.detail || ""];
     case "notification.dryer_restart": return ["plain", "i-check", "Kitchen cooled down", "You can restart the dryer"];
     case "scenario.reset": return ["plain", "i-sparkle", "Demo situation loaded", r.detail || ""];
+    case "advice.proposed": return ["ask", "i-sparkle", r.decision_source === "llm" ? "The AI suggested a saving" : "A saving was suggested", (r.detail || "").replace(/^./, (c) => c.toUpperCase())];
+    case "advice.dismissed": return ["plain", "i-x", "You said no to a saving idea", (r.detail || "").replace(/^./, (c) => c.toUpperCase())];
+    case "advice.stale": return ["plain", "i-x", "Saving idea not carried out", r.detail || ""];
     case "energy.extreme_set": return ["plain", "i-bolt", /on$/.test(r.detail || "") ? "Extreme saving turned on" : "Extreme saving turned off", "Changed in the Energy tab"];
     case "energy.max_kw_set": return ["plain", "i-bolt", "Max power limit changed", (r.detail || "").replace("max kW cap", "now")];
     default: return ["plain", "i-clock", r.event_type, r.detail || ""];
@@ -535,6 +567,20 @@ document.addEventListener("click", async (ev) => {
   if (el.dataset.scenario) {
     await api("/api/scenario", { method: "POST", body: JSON.stringify({ name: el.dataset.scenario }) }).catch(() => {});
     toast(t("sc")[el.dataset.scenario]); return go("home");
+  }
+  if (el.id === "askAdvice") {
+    const r = await api("/api/advice/run", { method: "POST", body: "{}" }).catch(() => ({}));
+    const done = (r.events || []).filter((x) => x.type === "advice_done").length;
+    const waiting = (r.advice || []).length;
+    toast(r.error || (done ? `Carried out ${done} saving idea${done === 1 ? "" : "s"}`
+      : waiting ? `${waiting} saving idea${waiting === 1 ? "" : "s"} waiting on Home` : "No saving worth making right now"));
+    return waiting && !done ? go("home") : refresh();
+  }
+  if (el.dataset.adviceAccept || el.dataset.adviceDismiss) {
+    const id = el.dataset.adviceAccept || el.dataset.adviceDismiss;
+    const r = await api(`/api/advice/${id}/${el.dataset.adviceAccept ? "accept" : "dismiss"}`, { method: "POST", body: "{}" }).catch(() => ({}));
+    toast(r.error || (el.dataset.adviceAccept ? (r.message || "Done").replace(/^./, (c) => c.toUpperCase()) : "OK, not now"));
+    return refresh();
   }
   if (el.id === "extremeToggle") {
     const on = el.getAttribute("aria-checked") !== "true";

@@ -420,6 +420,25 @@ class Handler(BaseHTTPRequestHandler):
             engine.sensors.note_action(device_id, acts)
             return self._json({"ok": bool(res.get("ok")), "device": dev["name"]})
 
+        if path == "/api/advice/run":
+            # The household asks for saving ideas now (the advisor otherwise
+            # looks at most every 10 minutes).
+            engine = getattr(self.agent_ref, "proactive", None)
+            if engine is None:
+                return self._json({"error": "proactive engine not running"}, 400)
+            from datetime import datetime as _dt
+            snap = engine.sensors.snapshot()
+            fired = {r.kind for r in (engine._last_risks or []) if r.score >= r.threshold}
+            evs = engine.advisor.run(snap, _dt.now(), fired, force=True)
+            return self._json({"ok": True, "events": evs, "advice": engine.advisor.pending()})
+        m = re.fullmatch(r"/api/advice/([A-Za-z0-9_]+)/(accept|dismiss)", path)
+        if m:
+            engine = getattr(self.agent_ref, "proactive", None)
+            if engine is None:
+                return self._json({"error": "proactive engine not running"}, 400)
+            fn = engine.advisor.accept if m.group(2) == "accept" else engine.advisor.dismiss
+            return self._json(fn(m.group(1)))
+
         m = re.fullmatch(r"/api/approvals/([A-Za-z0-9_]+)/(confirm|decline)", path)
         if m:
             # The only door into Tier-2 execution. No approval id, no action —
