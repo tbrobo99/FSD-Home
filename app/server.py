@@ -281,6 +281,13 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/budget":
             # Setting the budget is the pre-authorisation act. Record it in
             # the audit trail as a deliberate policy change.
+            if "extreme" in body:
+                on = budget.set_extreme(bool(body.get("extreme")))
+                db.audit_write("energy.extreme_set", execution_status="configured",
+                               detail=f"extreme saving {'on' if on else 'off'}")
+                db.log("budget.extreme", "on" if on else "off")
+                if "budget_kwh" not in body and "max_kw" not in body:
+                    return self._json({"ok": True, **budget.state(cfg=self.agent_ref.cfg)})
             if "max_kw" in body:
                 # The instantaneous cap (kW) is separate from the monthly
                 # budget (kWh). null or 0 turns it off.

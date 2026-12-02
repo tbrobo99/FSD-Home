@@ -117,6 +117,12 @@ CREATE TABLE IF NOT EXISTS energy_settings (
     updated_at TEXT
 );
 
+-- Extreme saving: energy used per day, for the daily share of the budget.
+CREATE TABLE IF NOT EXISTS energy_daily (
+    day        TEXT PRIMARY KEY,
+    used_kwh   REAL NOT NULL DEFAULT 0
+);
+
 CREATE TRIGGER IF NOT EXISTS energy_decisions_no_update BEFORE UPDATE ON energy_decisions
 BEGIN SELECT RAISE(ABORT, 'energy_decisions is append-only'); END;
 CREATE TRIGGER IF NOT EXISTS energy_decisions_no_delete BEFORE DELETE ON energy_decisions

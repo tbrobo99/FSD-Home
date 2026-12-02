@@ -8,13 +8,16 @@ through the real `budget.can_start()`, and a booked job is re-checked when it
 comes due exactly as `scheduler.py` does it. Nothing here is a second copy of
 the rules.
 
-Three runs of the *same* week:
+Four runs of the *same* week:
 
   no_fsd      every appliance starts when the household asks for it
   peak_shift  Strict Mode as on main: chores asked for in the peak band wait
               for off-peak (no kW cap)
   max_kw      Strict Mode plus a 3.0 kW cap: chores that would push the house
               over the cap are booked later and re-checked
+  extreme     the same plus Extreme saving: 70 % of the cap in the peak band,
+              no chore left running into the peak, cooling at 26 °C instead of
+              the household's 24 °C (40 W per °C, the load planner's figure)
 
 What is honest about it, and what is not:
 
@@ -26,6 +29,8 @@ What is honest about it, and what is not:
   emission factor. Only the cost (time-of-use price) and the peak kW change.
   The report says so instead of claiming CO2 savings it did not make.
 * Prices: KEPCO residential time-of-use (Jeju) as in regions.py, peak 16-22 h.
+* Extreme saving's daily share of the budget is not exercised: the model
+  household's budget is large, so no chore is held back for it.
 """
 from __future__ import annotations
 
@@ -44,6 +49,8 @@ from app import budget, db, regions  # noqa: E402
 
 REGION = "KR"
 MAX_KW = 3.0
+AC_ASKED_C = 24                                # what the model household asks for
+AC_W_PER_C = 40.0                              # same figure as app/loadplan.py
 START = datetime(2026, 11, 23, 0, 0)          # a Monday
 DAYS = 7
 STEP = 1                                       # minutes
@@ -103,8 +110,9 @@ def household(rng: random.Random) -> list[Day]:
     return days
 
 
-def base_load_w(day: Day, minute: int) -> float:
-    """Loads nobody shifts: fridge, standby, lights, cooking, cooling."""
+def base_load_w(day: Day, minute: int, eco: bool = False) -> float:
+    """Loads nobody shifts: fridge, standby, lights, cooking, cooling.
+    With `eco` (Extreme saving) cooling runs at 26 °C instead of 24 °C."""
     w = 150.0 + 120.0                                   # fridge average + standby
     if 18 * 60 <= minute < 23 * 60:
         w += 200.0                                      # lights and TV
@@ -117,6 +125,8 @@ def base_load_w(day: Day, minute: int) -> float:
     for s, dur in day.ac:
         if s <= minute < s + dur:
             w += budget.power_w({"type": "air_conditioner"}, ON)
+            if eco:
+                w -= AC_W_PER_C * max(0, budget.EXTREME_MIN_COOL_C - AC_ASKED_C)
     return w
 
 
@@ -135,7 +145,8 @@ def simulate(mode: str, days: list[Day]) -> Run:
     run = Run(mode)
     adapter = SimAdapter()
     budget.set_budget(100000, strict_mode=(mode != "no_fsd"), now=START)
-    budget.set_max_kw(MAX_KW if mode == "max_kw" else None, now=START)
+    budget.set_max_kw(MAX_KW if mode in ("max_kw", "extreme") else None, now=START)
+    budget.set_extreme(mode == "extreme", now=START)
 
     # (due time, device id, asked at, cap retries)
     queue: list[tuple[datetime, str, datetime, int]] = []
@@ -165,7 +176,7 @@ def simulate(mode: str, days: list[Day]) -> Run:
             if day.dish_ask == minute:
                 queue.append((now, "dish_washer", now, -1))
 
-            base = base_load_w(day, minute)
+            base = base_load_w(day, minute, eco=(mode == "extreme"))
             load = base + chores_w(now)
             due = sorted([q for q in queue if q[0] <= now], key=lambda q: q[0])
             for item in due:
@@ -231,9 +242,11 @@ def metrics(run: Run) -> dict:
 
 # ------------------------------------------------------------------ chart
 
-COLORS = {"no_fsd": "#2a78d6", "peak_shift": "#eb6834", "max_kw": "#1baf7a"}
+COLORS = {"no_fsd": "#2a78d6", "peak_shift": "#eb6834", "max_kw": "#1baf7a",
+          "extreme": "#7b5bd6"}
 TITLES = {"no_fsd": "No FSD", "peak_shift": "Strict Mode, peak shift only",
-          "max_kw": f"Strict Mode + {MAX_KW:g} kW cap"}
+          "max_kw": f"Strict Mode + {MAX_KW:g} kW cap",
+          "extreme": f"Extreme saving ({MAX_KW:g} kW, {MAX_KW * budget.EXTREME_PEAK_FACTOR:g} kW at peak, AC 26°)"}
 
 
 def svg(runs: list[Run], day: int) -> str:
@@ -248,7 +261,7 @@ def svg(runs: list[Run], day: int) -> str:
            f'<text x="{L}" y="26" font-size="17" font-weight="700" fill="#191f28">'
            f'Whole-house load on {(START + timedelta(days=day)):%a %d %b} (simulated), kW</text>',
            f'<text x="{L}" y="46" font-size="12.5" fill="#4e5968">Shaded: KEPCO time-of-use '
-           f'peak band 16–22 h. Dashed: {MAX_KW:g} kW cap. Same household, same requests in all three.</text>']
+           f'peak band 16–22 h. Dashed: {MAX_KW:g} kW cap. Same household, same requests in every run.</text>']
     for k, run in enumerate(runs):
         top = T + k * (PH + gap)
         y = lambda kw: top + PH - PH * min(kw, ymax) / ymax  # noqa: E731
@@ -288,7 +301,7 @@ def svg(runs: list[Run], day: int) -> str:
                 out.append(f'<text x="{x(late[0]*STEP)-6:.1f}" y="{y(series[late[0]])-6:.1f}" '
                            f'font-size="11" fill="#4e5968" text-anchor="end">'
                            f'every chore restarts at 22:00 → new peak</text>')
-        if run.name == "max_kw":
+        if run.name in ("max_kw", "extreme"):
             out.append(f'<text x="{W-R_-4}" y="{y(MAX_KW)-6:.1f}" font-size="11" '
                        f'fill="#4e5968" text-anchor="end">chores staggered under the cap</text>')
         if k == len(runs) - 1:
@@ -302,7 +315,7 @@ def svg(runs: list[Run], day: int) -> str:
 # ------------------------------------------------------------------ report
 
 def report(res: dict) -> str:
-    a, b, c = res["no_fsd"], res["peak_shift"], res["max_kw"]
+    a, b, c, x = res["no_fsd"], res["peak_shift"], res["max_kw"], res["extreme"]
 
     def pct(new, old):
         return f"{(new - old) / old * 100:+.0f}%" if old else "—"
@@ -319,20 +332,23 @@ def report(res: dict) -> str:
         ("Average / longest wait (min)", None, None),
     ]
     lines = ["| | No FSD | Peak shift only | Peak shift + "
-             f"{MAX_KW:g} kW cap | Cap vs no FSD |",
-             "|---|---:|---:|---:|---:|"]
+             f"{MAX_KW:g} kW cap | Extreme saving | Cap vs no FSD | Extreme vs no FSD |",
+             "|---|---:|---:|---:|---:|---:|---:|"]
     for label, key, fmt in rows:
         if key:
             lines.append(f"| {label} | {fmt.format(a[key])} | {fmt.format(b[key])} | "
-                         f"{fmt.format(c[key])} | {pct(c[key], a[key])} |")
+                         f"{fmt.format(c[key])} | {fmt.format(x[key])} | "
+                         f"{pct(c[key], a[key])} | {pct(x[key], a[key])} |")
         elif label.startswith("Chores"):
             lines.append(f"| {label} | {a['chores_done']} / {a['chores_not_done']} | "
                          f"{b['chores_done']} / {b['chores_not_done']} | "
-                         f"{c['chores_done']} / {c['chores_not_done']} | |")
+                         f"{c['chores_done']} / {c['chores_not_done']} | "
+                         f"{x['chores_done']} / {x['chores_not_done']} | | |")
         else:
             lines.append(f"| {label} | {a['avg_wait_min']} / {a['max_wait_min']} | "
                          f"{b['avg_wait_min']} / {b['max_wait_min']} | "
-                         f"{c['avg_wait_min']} / {c['max_wait_min']} | |")
+                         f"{c['avg_wait_min']} / {c['max_wait_min']} | "
+                         f"{x['avg_wait_min']} / {x['max_wait_min']} | | |")
     return "\n".join(lines)
 
 
@@ -343,7 +359,7 @@ def main() -> dict:
     db.init()
 
     days = household(random.Random(SEED))
-    runs = [simulate(m, days) for m in ("no_fsd", "peak_shift", "max_kw")]
+    runs = [simulate(m, days) for m in ("no_fsd", "peak_shift", "max_kw", "extreme")]
     res = {r.name: metrics(r) for r in runs}
     # The day whose no-FSD peak is highest is the one worth drawing.
     # The day where the cap changes the most is the one worth drawing.
@@ -360,14 +376,18 @@ def main() -> dict:
          "starts": {r.name: r.starts for r in runs}}, indent=2), encoding="utf-8")
     (OUT / "week.svg").write_text(svg(runs, show), encoding="utf-8")
     (OUT / "week.md").write_text(
-        "# Simulated week: before and after Strict Mode\n\n"
+        "# Simulated week: before and after Strict Mode and Extreme saving\n\n"
         "Generated by `python -m eval.week`. One model household, seven days, "
         "one-minute steps (plus a quiet eighth day so late bookings can finish). Every FSD start goes through the real `budget.can_start()`. "
-        "Cooking, lights, the fridge and cooling run the same in all three columns.\n\n"
+        "Cooking, lights and the fridge run the same in every column; cooling too, except that "
+        f"Extreme saving runs it at 26 °C instead of the household's {AC_ASKED_C} °C "
+        f"({AC_W_PER_C:g} W per °C, the load planner's figure).\n\n"
         + report(res) + "\n\n![load curves](week.svg)\n\n"
         "Shifting a load in time does not change kWh or CO₂ with one national grid "
         "factor, so those rows stay equal; the saving is in peak kW and time-of-use cost. "
-        "Prices: KEPCO residential time-of-use (Jeju), peak 16–22 h.\n",
+        "Prices: KEPCO residential time-of-use (Jeju), peak 16–22 h. Extreme saving's warmer "
+        "cooling does use less energy, so its kWh and CO₂ fall. Its daily share of the budget is "
+        "not exercised here: the model household's budget is large.\n",
         encoding="utf-8")
     tmp.cleanup()
     return res

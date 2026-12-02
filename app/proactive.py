@@ -281,7 +281,8 @@ class ProactiveEngine:
         fired = [r for r in evaluated if r.score >= r.threshold]
         events: list[dict] = []
         fired_kinds = {r.kind for r in fired}
-        budget.observe(fired_kinds, (snap.get("occupancy") or {}).get("user_home"))
+        budget.observe(fired_kinds, (snap.get("occupancy") or {}).get("user_home"),
+                       snap.get("tariff"))
         try:
             manual = self._watch_manual_starts(snap, now, fired_kinds)
         except Exception as exc:
@@ -339,6 +340,11 @@ class ProactiveEngine:
                            f"\u23f3 I asked about {_devices(ap)} and did not hear back, "
                            f"so I left it alone. Anything already done stays as it is.",
                            {"approval": ap.to_dict()})
+
+        try:
+            events.extend(self._extreme_nudge(snap, now, fired_kinds))
+        except Exception as exc:
+            db.log("extreme.nudge_failed", f"{type(exc).__name__}: {exc}", "error")
 
         # FR-5: the safeguards and the follow-up notice also run on ticks where
         # no risk fired. A risk *clearing* is an event, not an absence of one.
@@ -953,6 +959,47 @@ class ProactiveEngine:
             db.log("audit.write_failed", f"notification.dryer_restart: {exc}", "error")
         return [{"type": "dryer_restart_reminder"}]
 
+    def _extreme_nudge(self, snap: dict, now: datetime, firing: set[str]) -> list[dict]:
+        """Extreme saving at the peak: ease running air conditioners up to
+        26 °C, once per unit per peak, and say so. Never during heat stress."""
+        done = getattr(self, "_extreme_done", None)
+        if done is None:
+            done = self._extreme_done = set()
+        peak = (snap.get("tariff") == "peak"
+                or budget._in_peak(now, regions.get(None)))
+        if not peak or not budget.extreme(self.cfg):
+            done.clear()
+            return []
+        if "heat_health" in firing or not budget.state(now, self.cfg)["strict_mode"]:
+            return []
+        from . import loadplan
+        out = []
+        for d in loadplan.devices_with_state(self.adapter):
+            if d.get("type") != "air_conditioner" or d["id"] in done:
+                continue
+            st = d.get("state") or {}
+            if not st.get("power") or st.get("mode", "cool") not in ("cool", "auto", "dry"):
+                continue
+            try:
+                t = float(st.get("target_temp"))
+            except (TypeError, ValueError):
+                continue
+            if t >= budget.EXTREME_MIN_COOL_C:
+                continue
+            done.add(d["id"])
+            res = audit.execute(self.adapter, d["id"],
+                                [{"action": "temperature", "value": budget.EXTREME_MIN_COOL_C}],
+                                context={"channel": "engine", "decision_source": budget.SOURCE_RULES,
+                                         "action_kind": "extreme_eco_ac", "tier": policy.TIER1})
+            if not res.get("ok"):
+                continue
+            msg = (f"Extreme saving: raised {d['name']} from {t:g}° to "
+                   f"{budget.EXTREME_MIN_COOL_C}° for the peak.")
+            db.add_message("system", "\U0001f319 " + msg, {"extreme": True, "device_id": d["id"]})
+            events.emit("action", "Extreme saving", msg, risk_kind="energy", tier=policy.TIER1)
+            out.append({"type": "extreme_eco_ac", "device": d["id"], "from": t})
+        return out
+
     def _housekeeping(self, snap: dict, fired_kinds: set[str],
                       now: datetime) -> list[dict]:
         """Safeguards must not depend on the risk loop deciding to intervene."""
@@ -1159,6 +1206,7 @@ class ProactiveEngine:
         self.sensors.apply_scenario(name)
         self._sync_simulated_devices()
         self._power_seen = {}       # a scenario load is not someone pressing buttons
+        self._extreme_done = set()
         self._cooldown.clear()
         self._active.clear()
         self._logged_risks.clear()
