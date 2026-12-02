@@ -125,7 +125,8 @@ control path. Keep a copy of the mock config to switch back for recording.
 
 ## 6. Fast path if the appliance is not available
 
-Use the simulator and the built-in **Menu → Started by hand → Someone starts
-the dryer** scenario. It exercises the same load-planner → budget → audit
-chain and records "Moved to later: over the kW limit" in the Activity tab.
+Use the simulator and press the dryer's own button directly:
+`POST /api/demo/press` with `{"device_id":"dryer","on":true}`.
+It exercises the same load-planner → budget → audit chain and records
+"Moved to later: over the kW limit" in the Activity tab.
 The paper's NFR-2 explicitly allows this: no physical appliance is required.
