@@ -171,3 +171,9 @@ main { padding: 4px 20px 20px; display: flex; flex-direction: column; gap: 16px;
 .switch[aria-checked="true"] > i { left: 25px; }
 .xs.on { box-shadow: inset 0 0 0 2px var(--ok); }
 .xs-list { margin: 0; padding-left: 18px; font-size: 14px; line-height: 1.5; color: var(--ink-2); }
+
+/* Saving ideas */
+.ideas .idea { display: flex; flex-direction: column; gap: 6px; padding: 10px 0; border-top: 1px solid var(--line); }
+.ideas .idea:first-of-type { border-top: none; }
+.ideas .two { display: flex; gap: 8px; margin-top: 4px; }
+.ideas .two .btn { flex: 1; }

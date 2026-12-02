@@ -215,6 +215,8 @@ class ProactiveEngine:
         self._power_seen: dict[str, bool] = {}
         self._our_writes: dict[str, float] = {}
         audit.add_listener(self._note_write)
+        from .advisor import Advisor
+        self.advisor = Advisor(adapter, cfg)
         self.approvals = approval.ApprovalQueue(
             ttl_seconds=policy.APPROVAL_TTL_SECONDS)
 
@@ -345,6 +347,12 @@ class ProactiveEngine:
             events.extend(self._extreme_nudge(snap, now, fired_kinds))
         except Exception as exc:
             db.log("extreme.nudge_failed", f"{type(exc).__name__}: {exc}", "error")
+        # The energy advisor looks for savings at most every 10 minutes:
+        # questions in Strict Mode, carried out in Extreme saving.
+        try:
+            events.extend(self.advisor.run(snap, now, fired_kinds))
+        except Exception as exc:
+            db.log("advisor.failed", f"{type(exc).__name__}: {exc}", "error")
 
         # FR-5: the safeguards and the follow-up notice also run on ticks where
         # no risk fired. A risk *clearing* is an event, not an absence of one.
@@ -1035,6 +1043,7 @@ class ProactiveEngine:
             "occupancy": self._last_snapshot.get("occupancy"),
             "active": self._active,
             "pending_approvals": [a.to_dict() for a in self.approvals.pending()],
+            "advice": self.advisor.pending(),
             # FR-4: quiet periods are visible (risk kind -> seconds left), so
             # the user can see why the house is not asking.
             "quiet": {k: round(until - time.monotonic())
@@ -1207,6 +1216,7 @@ class ProactiveEngine:
         self._sync_simulated_devices()
         self._power_seen = {}       # a scenario load is not someone pressing buttons
         self._extreme_done = set()
+        self.advisor.reset()
         self._cooldown.clear()
         self._active.clear()
         self._logged_risks.clear()
