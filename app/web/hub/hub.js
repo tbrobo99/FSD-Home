@@ -32,7 +32,7 @@ const T = {
     noTou: "No common time-of-use rate here, so moving a load saves no money.",
     saveNote: (p, src, f, csrc) => `Estimate from executed actions · ${p}/kWh (${src}) · ${f} kg CO₂/kWh (${csrc})`,
     timeline: "What the house did", locked: "Can't be edited", fAll: "All", fAsked: "Asked you", fDone: "Done",
-    empty: "Nothing recorded yet.", earlier: "Earlier design (/soft/)", console: "Console (other screen versions)",
+    empty: "Nothing recorded yet.",
     calm: "All cozy at home", calmSub: "FSD checks the house every second",
     watch: "Keeping an eye on it", act: "The house is handling it",
     mold: "Mold", thermal: "Kitchen", heat: "Heat", power: "Power",
@@ -49,7 +49,6 @@ const T = {
     askNo: "No", askYes: "Yes", askNote: (s) => `No answer in ${s}? Nothing changes.`,
     askTitle: "Your home needs an answer", spare: (k) => `${k} kW spare`, over: "over the limit",
     sc: { idle: "Normal", mold: "Wet washer", oven: "Dryer + dinner soon", heatwave: "Hot night", peak: "Peak rate" },
-    byHand: "Started by hand (demo)", press: { dryer: "Someone starts the dryer", styler: "Someone starts the Styler", dehumidifier: "Someone starts the dehumidifier" },
     rooms: { "Living Room": "Living room", Kitchen: "Kitchen", Bedroom: "Bedroom", Balcony: "Balcony" },
     cool: "cool", sent: "Sent", failed: "Could not reach the house",
     q: { stop_dryer: "Stop the dryer now?", preheat_cooktop: "Preheat the cooktop?", pause_washer: "Pause the wash until the peak ends?" },
@@ -428,15 +427,10 @@ function viewMenu() {
     <section class="card">
       <label class="menu-row" for="regionPick"><span>${t("region")}</span>
         <select id="regionPick" aria-label="${t("region")}">${REGIONS.map(([c, n]) => `<option value="${c}" ${c === region ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></label>
-      <a class="menu-row" href="/soft/" style="color:inherit;text-decoration:none"><span>${t("earlier")}</span>${ico("i-right", "ic sm")}</a>
-      <a class="menu-row" href="/?ui=v6" style="color:inherit;text-decoration:none"><span>${t("console")}</span>${ico("i-right", "ic sm")}</a>
     </section>
     <section class="card"><div class="sec"><h2>${t("demo")}</h2></div>
       ${Object.entries(t("sc")).map(([k, v]) => `<button class="menu-row" type="button" data-scenario="${k}"><span>${esc(v)}</span>${ico("i-right", "ic sm")}</button>`).join("")}
-      <button class="menu-row" type="button" data-clearjobs="1"><span>Clear bookings</span>${ico("i-right", "ic sm")}</button></section>
-    <section class="card"><div class="sec"><h2>${t("byHand")}</h2></div>
-      <span class="tiny faint">As if someone pressed the appliance's own button. With a max kW limit set, the house reacts if this takes it over.</span>
-      ${Object.entries(t("press")).map(([k, v]) => `<button class="menu-row" type="button" data-press="${k}"><span>${esc(v)}</span>${ico("i-right", "ic sm")}</button>`).join("")}</section>`;
+      <button class="menu-row" type="button" data-clearjobs="1"><span>Clear bookings</span>${ico("i-right", "ic sm")}</button></section>`;
 }
 
 /* ---------------- ask sheet (Level 2 approvals) */
