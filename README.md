@@ -74,6 +74,10 @@ drive the whole project.
   would push the house over it is not started but booked ("Not now … booked for 22:00") and
   checked again when due; other user-started loads are refused; cooling, the fridge and air
   cleaning are never limited. See Scenario 4.
+- **Extreme saving mode:** one switch in the Energy tab (`POST /api/budget {"extreme": true}`)
+  on top of Strict Mode — a peak-band limit of 70 % of max kW, no chore left running into the
+  peak, cooling not set below 26 °C (running ACs eased to 26 °C at the peak), and a daily share
+  of the monthly budget. Safety exemptions are unchanged. See Scenario 6.
 - **Simulated-week evaluation:** `python -m eval.week` replays one household for a week with and
   without the gate (`docs/eval/`). See the Evaluation section.
 - **Regions:** `GET /api/regions` — Korea, the US average and six states, the UK, Germany,
@@ -501,25 +505,45 @@ Demo: set the limit to 3 kW, load **Peak rate**, then **Menu → Started by hand
 starts the dryer**. The house switches the dryer back off and books it, and the Activity
 tab shows "Moved to later: over the kW limit".
 
+### Scenario 6 — Extreme saving
+
+For a household that wants the house to save harder. Turn on **Extreme saving** in the
+Energy tab (or `POST /api/budget {"extreme": true}`); it works on top of Strict Mode:
+
+| Rule | What happens |
+|---|---|
+| Peak limit | In the peak band (and in the demo's **Peak rate**) the limit is 70 % of max kW: 3 kW → 2.1 kW |
+| No chore into the peak | a washer, dryer, dishwasher or Styler whose run would cross the start of the peak is booked past it |
+| Cooling ≥ 26 °C | a household command below 26 °C is eased to 26 °C; at the peak, running ACs are eased to 26 °C and the house says so — never during heat stress; heating is untouched |
+| Daily share | the budget left when the day began, spread over the days left; a chore past today's share waits for tomorrow |
+
+The fridge, air cleaning, cooking, cooling during heat stress and the dehumidifier during a
+mold risk are never touched. Demo: max kW 3, Extreme saving on, **Peak rate** → both ACs are
+eased to 26 °C; tap the dryer → "Not now … over your 2.1 kW peak limit (Extreme saving)".
+
 ### Evaluation — one simulated week, before and after
 
-`python -m eval.week` runs the same model household for a week three times,
+`python -m eval.week` runs the same model household for a week four times,
 with every FSD start going through the real `budget.can_start()`:
 
-| | No FSD | Peak shift only | Peak shift + 3 kW cap |
-|---|---:|---:|---:|
-| Minutes over 3 kW | 490 | 570 | 210 |
-| … caused by cooking / cooling alone | 210 | 210 | 210 |
-| kWh in the 16–22 h peak band | 75.0 | 52.4 | 52.4 |
-| Time-of-use cost (₩) | 23,916 | 22,068 | 22,068 |
-| Chores done | 19 | 19 | 19 |
-| Average wait (min) | 0 | 104 | 142 |
+| | No FSD | Peak shift only | Peak shift + 3 kW cap | Extreme saving |
+|---|---:|---:|---:|---:|
+| Minutes over 3 kW | 490 | 570 | 210 | 210 |
+| … caused by cooking / cooling alone | 210 | 210 | 210 | 210 |
+| Energy (kWh) | 128.2 | 128.2 | 128.2 | 124.7 |
+| kWh in the 16–22 h peak band | 75.0 | 52.4 | 52.4 | 50.0 |
+| Time-of-use cost (₩) | 23,916 | 22,068 | 22,068 | 21,394 |
+| Chores done | 19 | 19 | 19 | 19 |
+| Average wait (min) | 0 | 104 | 142 | 142 |
 
 Peak shifting alone moves every chore to 22:00 and creates a new peak there
 (more minutes over 3 kW than doing nothing). The cap staggers them: every
 minute still over 3 kW is caused by cooking and cooling, which FSD may not
-move. Total kWh and CO₂ do not change — shifting a load in time saves money
-and peak load, not energy. Full table and load curves: `docs/eval/week.md`.
+move. Shifting a load in time saves money and peak load, not energy. Extreme
+saving also uses less energy (−3 % kWh, −11 % cost against no FSD), and in this
+household that comes from cooling at 26 °C instead of 24 °C (40 W per °C, the
+load planner's figure); its daily share is not exercised because the model's
+budget is large. Full table and load curves: `docs/eval/week.md`.
 
 ![Simulated load curves](docs/eval/week.svg)
 
@@ -587,18 +611,19 @@ python -m eval.week
 ```
 
 `docs/TEST_PLAN.md` records the historical test cases with expected / actual /
-status. The current `main` was run with Python 3.11 on 2026-11-27:
+status. The current `main` was run with Python 3.11 on 2026-12-02:
 
 ```text
 python -m unittest discover -s tests
-Ran 443 tests in 54.927s
+Ran 478 tests in 58.0s
 OK
 ```
 
 The unit suite covers the risk indices, the action whitelist, per-action
 approvals, pre-execution revalidation, cooktop safeguards, the append-only
 audit trail, the monthly kWh budget, the max kW limit and its due-job re-check
-(`tests/test_max_kw.py`), kW/kWh/cost separation, DELAY/BLOCK
+(`tests/test_max_kw.py`), the load planner (`tests/test_loadplan.py`), Extreme saving
+(`tests/test_extreme.py`), kW/kWh/cost separation, DELAY/BLOCK
 decisions, scheduler re-checks, the demo password gate, live notifications,
 optional preference learning, and the command / conversation split
 (`tests/test_chat.py` uses a scripted model to check that a chat request carries

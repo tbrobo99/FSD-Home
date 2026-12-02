@@ -47,7 +47,7 @@ tbrobo99@outlook.com}
 \maketitle
 
 \begin{abstract}
-Modern smart homes present usability and sustainability barriers when users must manage disconnected appliance apps, monitor indoor environmental hazards, and coordinate high-wattage operations. We propose \textbf{FSD-Home (Full Self-Driving Home Orchestration)}, a proactive orchestration system designed for inclusive, zero-labor, and energy-conscious living. By evaluating real-time IoT telemetry streams (ambient temperature, humidity decay, appliance power draw, and compressor duty cycles) alongside household schedules, FSD-Home predicts indoor environmental and energy risks---such as post-wash mold buildup, kitchen thermal spikes, and peak electricity surges---before they escalate. To ensure safety, sustainability, and user autonomy, the system introduces a Tesla-inspired Risk-Graded Framework: Level 1 eco-efficiency and environmental adjustments run automatically with plain-language updates, while Level 2 high-load or schedule-altering operations require explicit, per-action user approval via a touch-first, accessible interface overlay backed by an append-only audit trail. Since the specification milestone the system has also become an energy-budget agent: the household sets a monthly energy budget (kWh) and, optionally, a maximum instantaneous load (kW) once, and inside these limits the agent controls energy loads on its own. One gate returns ALLOW, BLOCK or DELAY for every path that can start an appliance --- the proactive loop, chat and voice commands, the language-model tool loop, the raw control API and the scheduler --- and a movable load that does not fit now is booked for later instead of refused. When a start --- even one made at the appliance's own button --- would pass the load limit, the language model picks one of the plans the rules prepare: make room by easing other loads, book it for later, switch it back off, or go over by the least. In a one-week simulation, shifting chores out of the peak band cut the time-of-use cost by 8 percent, and the 3~kW limit removed every overload that a movable load caused.
+Modern smart homes present usability and sustainability barriers when users must manage disconnected appliance apps, monitor indoor environmental hazards, and coordinate high-wattage operations. We propose \textbf{FSD-Home (Full Self-Driving Home Orchestration)}, a proactive orchestration system designed for inclusive, zero-labor, and energy-conscious living. By evaluating real-time IoT telemetry streams (ambient temperature, humidity decay, appliance power draw, and compressor duty cycles) alongside household schedules, FSD-Home predicts indoor environmental and energy risks---such as post-wash mold buildup, kitchen thermal spikes, and peak electricity surges---before they escalate. To ensure safety, sustainability, and user autonomy, the system introduces a Tesla-inspired Risk-Graded Framework: Level 1 eco-efficiency and environmental adjustments run automatically with plain-language updates, while Level 2 high-load or schedule-altering operations require explicit, per-action user approval via a touch-first, accessible interface overlay backed by an append-only audit trail. Since the specification milestone the system has also become an energy-budget agent: the household sets a monthly energy budget (kWh) and, optionally, a maximum instantaneous load (kW) once, and inside these limits the agent controls energy loads on its own. One gate returns ALLOW, BLOCK or DELAY for every path that can start an appliance --- the proactive loop, chat and voice commands, the language-model tool loop, the raw control API and the scheduler --- and a movable load that does not fit now is booked for later instead of refused. When a start --- even one made at the appliance's own button --- would pass the load limit, the language model picks one of the plans the rules prepare: make room by easing other loads, book it for later, switch it back off, or go over by the least. An opt-in Extreme saving mode tightens this further: 70 percent of the limit in the peak band, no chore left running into the peak, cooling not set below 26~$^\circ$C, and a daily share of the monthly budget. In a one-week simulation, shifting chores out of the peak band cut the time-of-use cost by 8 percent, the 3~kW limit removed every overload that a movable load caused, and Extreme saving brought the cost down by 11 percent and the energy used by 3 percent, with every chore still done.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -76,7 +76,7 @@ Current commercial tools offer strong single-device features: LG AI DD\textsuper
     \item \textbf{FR-5 (Fail-Safe Default \& Pre-Execution Safety Policy):} Enforce a 300-second approval expiration defaulting to safe standby, pre-execution state/risk revalidation, cooktop presence and auto-off safeguards, and dryer restart reminders.
     \item \textbf{FR-6 (Structured Append-Only Audit Trail):} Maintain an immutable SQLite \texttt{audit\_log} linking risk triggers, per-action approvals (\texttt{approval\_id}), and actual device execution outcomes.
     \item \textbf{FR-7 (Energy \& Environment Savings Report):} Estimate, from executed actions in the audit trail only, the energy saved (kWh), peak energy shifted (kWh), cost saved (local currency) and CO$_2$ avoided (kg) for today and this week, priced for the household's country or state, and show them as labelled estimates with their assumptions.
-    \item \textbf{FR-8 (Energy Budget and Maximum Load Limit):} Let the household set a monthly energy budget (kWh) and an optional maximum instantaneous load (kW). Before any appliance is started or its load raised by the house or by a command --- on every such path; a Level~2 action the user has just confirmed is the user's own decision and is revalidated instead (FR-5), and an explicit manual override is recorded as one --- decide ALLOW, BLOCK or DELAY: block what does not fit the remaining budget or lies outside autonomous authority (oven, cooktop); move a not-yet-running washer, dryer or dishwasher out of the peak band or past the load limit and start it later by itself; re-check a booked start when it comes due; when a start --- including one made by hand at the appliance --- would pass the load limit, let a load planner list every safe plan and the language model choose one, the plans and their resulting load being computed in code; refuse a start when the budget cannot be read (fail closed); and record every verdict with its source and, for a model decision, the actual prompt, input and output.
+    \item \textbf{FR-8 (Energy Budget and Maximum Load Limit):} Let the household set a monthly energy budget (kWh) and an optional maximum instantaneous load (kW). Before any appliance is started or its load raised by the house or by a command --- on every such path; a Level~2 action the user has just confirmed is the user's own decision and is revalidated instead (FR-5), and an explicit manual override is recorded as one --- decide ALLOW, BLOCK or DELAY: block what does not fit the remaining budget or lies outside autonomous authority (oven, cooktop); move a not-yet-running washer, dryer or dishwasher out of the peak band or past the load limit and start it later by itself; re-check a booked start when it comes due; when a start --- including one made by hand at the appliance --- would pass the load limit, let a load planner list every safe plan and the language model choose one, the plans and their resulting load being computed in code; when the household turns on Extreme saving, tighten the limit in the peak band, keep chores from running into it, ease cooling to 26~$^\circ$C and pace the budget per day; refuse a start when the budget cannot be read (fail closed); and record every verdict with its source and, for a model decision, the actual prompt, input and output.
 \end{itemize}
 
 \subsection{Non-Functional Requirements (NFR)}
@@ -392,6 +392,8 @@ ALLOW\_OVER & shed what can be shed, start, over by the least & cooling, fridge,
 \end{tabular}
 \end{table}
 
+\textbf{Extreme saving.} Strict Mode keeps the household inside the limits it set; some households want the house to save harder than that. An opt-in switch in the \emph{Energy} tab (\texttt{POST /api/budget \{"extreme": true\}}) adds four rules to the same gate, all in \texttt{app/budget.py}. (1) In the peak band --- and in the demonstration's peak-rate situation --- the load limit is 70\% of $L_{\max}$ (3~kW $\rightarrow$ 2.1~kW), and the load planner works to it; messages name it (``over your 2.1~kW peak limit (Extreme saving)''). (2) A movable load whose nominal run would still be going when the peak starts is booked past the peak, not only one started inside it. (3) A household command that sets cooling below 26~$^\circ$C is eased to 26~$^\circ$C and the reply says so; heating and the engine's own risk responses keep their setpoints. At the peak the engine also eases each running air conditioner to 26~$^\circ$C once and reports it (``AC eased to 26$^\circ$ for the peak''), never while the heat-stress risk is active. (4) A daily share: the budget left when the day began, spread evenly over the days left in the month (a new \texttt{energy\_daily} table accrues each day's use); a movable load that would take today past its share is booked for tomorrow. The exemptions are unchanged: the refrigerator, air cleaning, cooking, cooling during heat stress and the dehumidifier during a mold risk are never changed, and nothing is refused that Strict Mode would allow except by these four rules.
+
 \textbf{Fail closed, one override, provenance.} If the gate itself raises (SQLite locked, the energy row unreadable) the exception is not read as ``budget is fine'': a start or load increase is refused and written to \texttt{audit\_log} as \texttt{budget.gate\_failed}, while switching something off stays allowed, because refusing that would be the more dangerous failure. The one exception to the hard limit is an explicit manual override on the control API, recorded with its reason. Every verdict is appended to \texttt{energy\_decisions}, a second append-only table, with its source --- \texttt{llm} only for an actual model reply, \texttt{rules\_fallback} when the model was unavailable, \texttt{rules\_override} when the rules overruled the model, \texttt{rules} otherwise --- and, for a model decision, the actual prompt, input and output. A Level~2 action the user confirmed (Section~IV-E) is a user decision, revalidated before it runs (FR-5); it does not pass the energy gate.
 
 \subsection{LLM Decision Layer and Prompt Design}
@@ -608,7 +610,7 @@ Table~\ref{tab:dirs} lists the source tree. The core runtime uses only the Pytho
 \texttt{app/policy.py} & Safety Policy: \texttt{Candidate}, \texttt{ACTION\_TIERS}, \texttt{candidates()} \\
 \texttt{app/proactive.py} & Proactive Engine: loop, revalidation, interlocks, prompt \\
 \texttt{app/approval.py} & Approval Queue: per-action requests, 300~s expiry \\
-\texttt{app/budget.py} & Energy Budget Gate: \texttt{accrue()}, \texttt{can\_start()}, \texttt{gate()} (FR-8) \\
+\texttt{app/budget.py} & Energy Budget Gate: \texttt{accrue()}, \texttt{can\_start()}, \texttt{gate()}, Extreme saving (FR-8) \\
 \texttt{app/loadplan.py} & Load planner: plans over the kW limit, model choice, fixed order (FR-8) \\
 \texttt{app/savings.py}, \texttt{regions.py} & Savings Report and 13 regional presets (FR-7) \\
 \texttt{app/audit.py}, \texttt{db.py} & Audit Gate and SQLite with append-only triggers \\
@@ -621,7 +623,7 @@ Table~\ref{tab:dirs} lists the source tree. The core runtime uses only the Pytho
 \texttt{app/devices/} & \texttt{DeviceAdapter}, \texttt{MockAdapter} (12 appliances), \texttt{ThinQAdapter} (dry run) \\
 \texttt{app/web/hub/} & Default interface: Home, Devices, Energy, Activity, Menu \\
 \texttt{app/web/soft/}, \texttt{index.html} & Earlier Figma interface (six languages); console \\
-\texttt{tests/} & 463 unit tests (Windows and Linux, Python 3.10--3.13) \\
+\texttt{tests/} & 478 unit tests (Windows and Linux, Python 3.10--3.13) \\
 \texttt{eval/} & Intent-parser regression, latency, simulated week (FR-8) \\
 \texttt{docs/} & This paper, figures, screenshots \\
 \bottomrule
@@ -819,7 +821,7 @@ These paths are exercised by unit tests in \texttt{tests/test\_fr456.py}.
 \begin{enumerate}
     \item Start the system with the model pointed at an unreachable address: \texttt{LLM\_BASE\_URL=http://127.0.0.1:9 python run.py --scenario oven}.
     \item The engine logs \texttt{proactive.decide\_fallback} and the rules choose the Level~1 actions. Questions, revalidation, the interlock and the audit trail behave exactly as above.
-    \item \texttt{python -m unittest discover -s tests} (463 tests) and \texttt{python -m eval.run} verify the same behaviour with no network access; the same suite runs on Windows and Linux with Python 3.10, 3.12 and 3.13 in GitHub Actions.
+    \item \texttt{python -m unittest discover -s tests} (478 tests) and \texttt{python -m eval.run} verify the same behaviour with no network access; the same suite runs on Windows and Linux with Python 3.10, 3.12 and 3.13 in GitHub Actions.
 \end{enumerate}
 
 \subsection{Use Case 11: What the House Saved}
@@ -896,9 +898,9 @@ These paths are exercised by unit tests in \texttt{tests/test\_fr456.py}.
 \subsection{Use Case 15: One Simulated Week, Before and After}
 \textbf{Satisfies:} FR-8, NFR-2.
 \begin{enumerate}
-    \item Run \texttt{python -m eval.week}. One model household --- fridge, standby and evening lights; cooking four evenings a week; an air conditioner every evening; a wash, a dryer load and a dishwasher load asked for most evenings --- is replayed minute by minute for seven days (plus a quiet eighth day so that late bookings can finish), three times: without FSD, with peak shifting only, and with peak shifting and a 3~kW limit. Every FSD start goes through the real \texttt{can\_start()}; nothing in the evaluation is a second copy of the rules.
+    \item Run \texttt{python -m eval.week}. One model household --- fridge, standby and evening lights; cooking four evenings a week; an air conditioner every evening; a wash, a dryer load and a dishwasher load asked for most evenings --- is replayed minute by minute for seven days (plus a quiet eighth day so that late bookings can finish), four times: without FSD, with peak shifting only, with peak shifting and a 3~kW limit, and with Extreme saving on top. Every FSD start goes through the real \texttt{can\_start()}; nothing in the evaluation is a second copy of the rules.
     \item The script writes \texttt{docs/eval/week.md}, \texttt{week.json} and the load curves of Fig.~\ref{fig:uc15}; Table~\ref{tab:week} gives the totals.
-    \item \emph{Result.} Peak shifting alone moves every chore to 22:00 and creates a new peak there --- more minutes over 3~kW than doing nothing (570 vs.\ 490). The limit staggers the chores instead: every minute still over 3~kW (210) is caused by cooking and cooling, which the gate may not move. Peak-band energy falls by 30\% and the time-of-use cost by 8\%, all 19 chores still run, and they wait 142 minutes on average. Total kWh and CO$_2$ do not change: moving a load in time saves money and peak demand, not energy, and the report says so.
+    \item \emph{Result.} Peak shifting alone moves every chore to 22:00 and creates a new peak there --- more minutes over 3~kW than doing nothing (570 vs.\ 490). The limit staggers the chores instead: every minute still over 3~kW (210) is caused by cooking and cooling, which the gate may not move. Peak-band energy falls by 30\% and the time-of-use cost by 8\%, all 19 chores still run, and they wait 142 minutes on average. Total kWh and CO$_2$ do not change: moving a load in time saves money and peak demand, not energy, and the report says so. Extreme saving does use less: 124.7 instead of 128.2~kWh ($-3\%$), and the cost falls 11\% against no FSD. In this household that comes from cooling at 26~$^\circ$C instead of the 24~$^\circ$C it asks for (40~W per $^\circ$C, the load planner's figure); its chores are asked for inside the peak and are shifted anyway, and its daily share is not exercised because the model's budget is large.
 \end{enumerate}
 
 \begin{table}[!t]
@@ -906,26 +908,27 @@ These paths are exercised by unit tests in \texttt{tests/test\_fr456.py}.
 \label{tab:week}
 \centering
 \footnotesize
-\begin{tabular}{@{}L{2.55cm}rrr@{}}
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}L{2.35cm}rrrr@{}}
 \toprule
- & \textbf{No FSD} & \textbf{Peak shift} & \textbf{+3~kW} \\
+ & \textbf{No FSD} & \textbf{Peak shift} & \textbf{+3~kW} & \textbf{Extreme} \\
 \midrule
-Minutes over 3~kW & 490 & 570 & 210 \\
-\quad of which cooking/cooling alone & 210 & 210 & 210 \\
-kWh in the 16--22~h band & 75.0 & 52.4 & 52.4 \\
-Time-of-use cost (KRW) & 23,916 & 22,068 & 22,068 \\
-Energy (kWh) & 128.2 & 128.2 & 128.2 \\
-CO$_2$ (kg) & 53.5 & 53.5 & 53.5 \\
-Chores done & 19 & 19 & 19 \\
-Average wait (min) & 0 & 104 & 142 \\
+Minutes over 3~kW & 490 & 570 & 210 & 210 \\
+\quad of which cooking/cooling alone & 210 & 210 & 210 & 210 \\
+kWh in the 16--22~h band & 75.0 & 52.4 & 52.4 & 50.0 \\
+Time-of-use cost (KRW) & 23,916 & 22,068 & 22,068 & 21,394 \\
+Energy (kWh) & 128.2 & 128.2 & 128.2 & 124.7 \\
+CO$_2$ (kg) & 53.5 & 53.5 & 53.5 & 52.1 \\
+Chores done & 19 & 19 & 19 & 19 \\
+Average wait (min) & 0 & 104 & 142 & 142 \\
 \bottomrule
 \end{tabular}
 \end{table}
 
 \begin{figure}[!t]
 \centering
-\includegraphics[width=\columnwidth]{figures/v4-eval-week.png}
-\caption{Use Case 15: whole-house load on the same day in the three runs. Peak shifting alone (middle) piles the chores up at 22:00; the 3~kW limit (bottom) staggers them. The spike near 19:00 is cooking and cooling, which FSD may not move.}
+\includegraphics[width=\columnwidth]{figures/v5-eval-week.png}
+\caption{Use Case 15: whole-house load on the same day in the four runs. Peak shifting alone (second) piles the chores up at 22:00; the 3~kW limit (third) staggers them; Extreme saving (bottom) also runs the cooling warmer. The spike near 19:00 is cooking and cooling, which FSD may not move.}
 \label{fig:uc15}
 \end{figure}
 
@@ -937,6 +940,15 @@ Average wait (min) & 0 & 104 & 142 \\
     \item On the next tick the proactive engine sees the dryer switched on and the house at 3.2~kW. The load planner lists the plans for a movable load started by hand --- make room if other loads can give way, otherwise switch it off and book it --- and one is chosen (by the model, or by the fixed order without one).
     \item Here nothing else can give way enough, so the dryer is switched back off and booked. \emph{Activity} shows ``Moved to later: over the kW limit --- Balcony Dryer started by hand: that would have taken the house over your 3~kW limit, so I will switch Balcony Dryer off and start it again at 15:00'' and ``Switched off to stay under the kW limit --- did it on its own''; the booking appears in the \emph{Energy} tab and is re-checked when due. \emph{Recent decisions} shows the verdict as STOP\_BOOK with its reason and source; the planner's prompt, input and output are kept with the decision in \texttt{energy\_decisions} and \texttt{audit\_log}, not printed in the timeline.
     \item The risks are judged again after the switch-off, so the kitchen does not ask to stop a dryer that is already off; a pending switch-off question that the house has already carried out is closed without executing anything. These paths are tested in \texttt{tests/test\_loadplan.py} and \texttt{tests/test\_demo\_glitches.py}.
+\end{enumerate}
+
+\subsection{Use Case 17: Extreme Saving at the Peak}
+\textbf{Satisfies:} FR-8 (Extreme saving), FR-6.
+\begin{enumerate}
+    \item In the \emph{Energy} tab set the max kW limit to 3 and turn on \emph{Extreme saving}. The card lists the four rules, the peak limit (2.1~kW, 70\% of 3~kW), today's share of the budget and what is never touched; Home adds ``Extreme saving'' to the energy line, and \emph{Activity} records ``Extreme saving turned on''.
+    \item Choose \emph{Demo situations} $\rightarrow$ \emph{Peak rate}. As in Use Case~8 the house raises the AC and pauses the wash; Extreme saving then eases both running air conditioners to 26~$^\circ$C, each listed under \emph{Just now} as ``AC eased to 26$^\circ$ for the peak (Extreme saving) --- did it on its own''. The house draws about 1.5~kW instead of 1.8~kW.
+    \item Tap the dryer's power button. 1.5 + 1.4 = 2.9~kW is under 3~kW but over the peak limit, so the house answers ``Not now. The house is drawing 1.5~kW and Balcony Dryer would take it to 2.9~kW, over your 2.1~kW peak limit (Extreme saving). Booked for \ldots''.
+    \item Each rule, its off state, the heat-stress and heating exemptions and the daily accrual are tested in \texttt{tests/test\_extreme.py}.
 \end{enumerate}
 
 \section{Software Installation Guide}
