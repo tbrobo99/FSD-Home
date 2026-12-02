@@ -283,9 +283,26 @@ class ProactiveEngine:
         fired_kinds = {r.kind for r in fired}
         budget.observe(fired_kinds, (snap.get("occupancy") or {}).get("user_home"))
         try:
-            events.extend(self._watch_manual_starts(snap, now, fired_kinds))
+            manual = self._watch_manual_starts(snap, now, fired_kinds)
         except Exception as exc:
+            manual = []
             db.log("planner.manual_failed", f"{type(exc).__name__}: {exc}", "error")
+        events.extend(manual)
+        if manual:
+            # The planner may just have switched the by-hand start off again.
+            # Judge the risks on the house as it is now, not on the reading
+            # taken before that -- otherwise the kitchen asks "Stop the dryer?"
+            # about a dryer that is already off.
+            snap = self.sensors.snapshot()
+            self._last_snapshot = snap
+            evaluated = risk.evaluate(snap, self.sensors.history, now)
+            self._last_risks = evaluated
+            fired = [r for r in evaluated if r.score >= r.threshold]
+            fired_kinds = {r.kind for r in fired}
+        # A question whose action has already happened (the dryer it asks to
+        # stop is off) is no longer a question: close it, nothing executed.
+        for ap in self.approvals.close_done(lambda a: _already_done(a, snap)):
+            events.append({"type": "closed", "approval": ap.id})
         # `_active` describes what the house is doing about a risk *now*. Once
         # the risk clears it must go, or the status line keeps reporting an
         # overload that ended minutes ago (FR-4 truthful reporting).
@@ -1195,3 +1212,19 @@ def _device_state(snap: dict, device_id: str) -> dict:
 
 def _device_id_of(ap) -> str:
     return (ap.actions or [{}])[0].get("device_id", "") or ""
+
+
+def _already_done(ap, snap: dict) -> bool:
+    """Is this pending question's only effect -- switching a device off --
+    already true in the snapshot? Only a plain switch-off on a device the
+    snapshot knows about counts; anything else stays a question."""
+    item = (ap.actions or [{}])[0]
+    acts = item.get("actions") or []
+    if not acts or any(a.get("action") != "power" or a.get("value") is not False for a in acts):
+        return False
+    dev = item.get("device_id") or ""
+    if dev.startswith("ac_"):
+        known = _AC_ROOMS.get(dev) in (snap.get("ac_targets") or {})
+    else:
+        known = dev in (snap.get("appliances") or {})
+    return known and not _device_state(snap, dev)["power"]
