@@ -78,6 +78,10 @@ drive the whole project.
   on top of Strict Mode — a peak-band limit of 70 % of max kW, no chore left running into the
   peak, cooling not set below 26 °C (running ACs eased to 26 °C at the peak), and a daily share
   of the monthly budget. Safety exemptions are unchanged. See Scenario 6.
+- **LLM energy advisor:** the model looks for savings inside the household's own kWh and kW
+  limits. The rules list the safe, load-lowering changes available now; the model picks up to
+  three and explains each. In Strict Mode they are Yes/No questions on Home; with Extreme saving
+  the house carries them out itself. See Scenario 7.
 - **Simulated-week evaluation:** `python -m eval.week` replays one household for a week with and
   without the gate (`docs/eval/`). See the Evaluation section.
 - **Regions:** `GET /api/regions` — Korea, the US average and six states, the UK, Germany,
@@ -293,6 +297,32 @@ The validation chain is deliberately stricter than the model:
 - every start is still checked by `budget.can_start()`;
 - an unreachable model, bad JSON or missing `chosen` key falls back to rules;
 - the final source and the raw prompt/input/output are recorded, not inferred.
+
+### Energy advisor — exact prompt in `app/advisor.py`
+
+The advisor asks a different question: not *which candidate* for a risk, but *which saving
+is worth making now*. The rules first list the options — each one lowers the load and can be
+undone, with the power it saves computed in code — and the model picks by id:
+
+```text
+You are the energy advisor of a home energy agent. The household chose its own
+limits: a monthly energy budget in kWh and a maximum whole-house load in kW. The
+house must stay inside them, and the household wants to save energy and money.
+The rules have listed the changes that are safe right now. Each one lowers the
+load, says exactly what would change and how much power it saves.
+Mode: in "strict" mode the household is asked about each change you pick; in
+"extreme" mode the house carries out what you pick by itself, so pick only
+changes the household would accept without being asked.
+Choose the changes worth making now, at most three, best first. Prefer saving
+in the peak price band, keeping well inside the limits, and the smallest loss
+of comfort. Choose none if nothing is worth it.
+Never choose an option that is not listed. You cannot execute anything yourself.
+Answer with JSON only and nothing else:
+{"choose": ["A1"], "why": {"A1": "one short sentence for the household"}}
+```
+
+Unknown ids fall back to a fixed order (`rules_override`); no reply or bad JSON does too
+(`rules_fallback`). The reason text is trimmed to 140 characters and shown to the household.
 
 ### Intent classification for the long tail
 
@@ -521,6 +551,34 @@ The fridge, air cleaning, cooking, cooling during heat stress and the dehumidifi
 mold risk are never touched. Demo: max kW 3, Extreme saving on, **Peak rate** → both ACs are
 eased to 26 °C; tap the dryer → "Not now … over your 2.1 kW peak limit (Extreme saving)".
 
+### Scenario 7 — the LLM energy advisor
+
+The model looks for savings, inside the limits the household chose. The rules list what is
+safe now — every option lowers the load and can be undone:
+
+| Option | Offered when |
+|---|---|
+| set cooling to 26 °C | an AC cools below 26 °C, under pressure (see below) |
+| switch the AC off | nobody is home (never during heat stress) |
+| switch the dehumidifier off | no mold risk, under pressure |
+| pause a running chore and book it for after the peak | washer, dryer, dishwasher or Styler running in the peak band |
+
+"Under pressure" means the peak band, the load at 80 % of the limit, or today's share of the
+budget 80 % used. The model picks up to three and writes one sentence each; code checks the
+ids. The fridge, air cleaning, the range hood, cooking, cooling during heat stress and the
+dehumidifier during a mold risk are never offered.
+
+- **Strict Mode:** a *Saving ideas* card on Home ("Set Bedroom AC from 22° to 26° · saves about
+  0.16 kW · ₩35 an hour" [No] [Yes]). Nothing changes until Yes; the device is re-checked first;
+  No snoozes the idea for an hour.
+- **Extreme saving:** the house does it and reports it ("The AI's idea · did it on its own").
+  Because every option lowers the load, it can never pass the budget or the kW limit.
+
+It looks at most every 10 minutes, or now: **Energy → Find saving ideas now**
+(`POST /api/advice/run`; answers: `POST /api/advice/<id>/accept|dismiss`). Every proposal,
+answer and action is recorded (`ADVICE` in `energy_decisions` with the prompt, input and
+output; `advice.*` and `channel=advisor` in `audit_log`).
+
 ### Evaluation — one simulated week, before and after
 
 `python -m eval.week` runs the same model household for a week four times,
@@ -615,7 +673,7 @@ status. The current `main` was run with Python 3.11 on 2026-12-02:
 
 ```text
 python -m unittest discover -s tests
-Ran 478 tests in 58.0s
+Ran 495 tests in 58.9s
 OK
 ```
 
@@ -623,7 +681,7 @@ The unit suite covers the risk indices, the action whitelist, per-action
 approvals, pre-execution revalidation, cooktop safeguards, the append-only
 audit trail, the monthly kWh budget, the max kW limit and its due-job re-check
 (`tests/test_max_kw.py`), the load planner (`tests/test_loadplan.py`), Extreme saving
-(`tests/test_extreme.py`), kW/kWh/cost separation, DELAY/BLOCK
+(`tests/test_extreme.py`), the energy advisor (`tests/test_advisor.py`), kW/kWh/cost separation, DELAY/BLOCK
 decisions, scheduler re-checks, the demo password gate, live notifications,
 optional preference learning, and the command / conversation split
 (`tests/test_chat.py` uses a scripted model to check that a chat request carries
