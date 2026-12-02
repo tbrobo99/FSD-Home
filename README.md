@@ -531,10 +531,6 @@ fridge, air cleaning, the range hood and anything cooking. Without a model, or a
 answer, a fixed order decides (peak band: delay first; otherwise make room first). Every
 choice is in the decision ledger with its source and the real prompt, input and output.
 
-Demo: set the limit to 3 kW, load **Peak rate**, then **Menu → Started by hand → Someone
-starts the dryer**. The house switches the dryer back off and books it, and the Activity
-tab shows "Moved to later: over the kW limit".
-
 ### Scenario 6 — Extreme saving
 
 For a household that wants the house to save harder. Turn on **Extreme saving** in the
