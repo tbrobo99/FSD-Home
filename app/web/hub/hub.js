@@ -40,6 +40,7 @@ const T = {
     month: "Electricity this month", now: "Now", limit: "limit", peak: "peak rate", offpeak: "off-peak",
     on: "On", off: "Off", offline: "Offline", scheduled: "scheduled",
     usage: "Used", cost: "Estimated cost", left: "Budget left", maxkw: "Max power limit",
+    budgetPh: "Monthly budget (kWh)", setBudget: "Set budget", badBudget: "Enter a number between 0.01 and 100000 kWh",
     maxkwNote: "A washer, dryer or dishwasher that would go over the limit is booked for later instead of started. Cooling, the fridge and air cleaning are never limited.",
     setLimit: "Set limit", limitOff: "No limit", jobs: "Booked", noJobs: "Nothing booked",
     savings: "Saved this week", estimate: "estimate", money: "Money", kwh: "Energy",
@@ -311,6 +312,8 @@ function viewEnergy() {
       <div class="bar ${(e.used_pct || 0) > 100 ? "over" : pct > 80 ? "warn" : ""}"><i style="width:${pct}%"></i></div>
       <div class="row"><span class="muted">${t("cost")}</span><b>${sym}${Number(e.estimated_cost || 0).toLocaleString()}</b></div>
       <div class="row"><span class="muted">${t("left")}</span><b>${e.remaining_kwh ?? "–"} kWh</b></div>
+      <div class="limit"><input id="kwh" type="number" inputmode="decimal" min="0.01" max="100000" step="0.01" placeholder="kWh" value="${e.budget_kwh ?? ""}" aria-label="${t("budgetPh")}">
+        <button class="btn" type="button" id="saveBudget">${t("setBudget")}</button></div>
     </section>
     <section class="card">
       <div class="sec"><h2>${t("maxkw")}</h2><b style="color:var(--accent)">${cap ? cap + " kW" : t("limitOff")}</b></div>
@@ -472,7 +475,7 @@ function render() {
     .map(([k, v]) => `<button class="chip ${room === k ? "on" : ""}" type="button" data-room="${esc(k)}">${esc(v)}</button>`).join("");
   const keep = document.activeElement && document.activeElement.id;
   const val = keep && document.activeElement.value;
-  if (!(keep === "maxkw" || keep === "talkInput" || keep === "regionPick")) {
+  if (!(keep === "maxkw" || keep === "kwh" || keep === "talkInput" || keep === "regionPick")) {
     $("#view").innerHTML = tab === "devices" ? viewDevices() : tab === "energy" ? viewEnergy()
       : tab === "activity" ? viewActivity() : tab === "menu" ? viewMenu() : viewHome();
   }
@@ -587,6 +590,14 @@ document.addEventListener("click", async (ev) => {
     const r = await api("/api/budget", { method: "POST", body: JSON.stringify({ max_kw: v === "" ? null : Number(v) }) });
     toast(r.error || (r.max_kw ? `${t("maxkw")}: ${r.max_kw} kW` : t("limitOff")));
     $("#maxkw").blur(); return refresh();
+  }
+  if (el.id === "saveBudget") {
+    const v = $("#kwh").value.trim();
+    const n = Number(v);
+    if (v === "" || !Number.isFinite(n) || n <= 0 || n > 100000) { toast(t("badBudget")); return; }
+    const r = await api("/api/budget", { method: "POST", body: JSON.stringify({ budget_kwh: n, strict_mode: true }) });
+    toast(r.error || `${t("budgetPh")}: ${n} kWh`);
+    $("#kwh").blur(); return refresh();
   }
 });
 
