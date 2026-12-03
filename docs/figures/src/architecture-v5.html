@@ -1,0 +1,211 @@
+<!doctype html>
+<!-- FSD-Home deployment architecture (icon style).
+     Render: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless --hide-scrollbars
+             --force-device-scale-factor=2 --window-size=1700,875 --screenshot=architecture-v5.png architecture-v5.html -->
+<html>
+<head>
+<meta charset="utf-8">
+<title>FSD-Home architecture</title>
+<style>
+  :root { --ink:#1f2328; --ink2:#59606a; --line:#8a9099; --box:#9aa0a8; --pur:#6a5ae0; --pur2:#efedfd; --org:#f08a24; }
+  html, body { margin:0; background:#fff; }
+  body { width:1700px; height:875px; position:relative; font-family:"Helvetica Neue", Arial, sans-serif; color:var(--ink); }
+  .z { position:absolute; box-sizing:border-box; }
+  .dash { border:1.6px dashed #a9aeb5; }
+  .solid { border:1.6px solid var(--box); background:#fff; }
+  .lbl { position:absolute; left:14px; top:-11px; background:#eceef1; color:#3d434b; font-size:13px; padding:2px 8px; border-radius:2px; }
+  .ico { display:block; margin:0 auto; }
+  .tile { position:absolute; box-sizing:border-box; width:118px; height:104px; border:1.4px solid var(--box); background:#fff; text-align:center; padding-top:22px; }
+  .tile.hi { background:var(--pur2); border-color:var(--pur); }
+  .tile .n { font-size:13px; font-weight:600; margin-top:6px; line-height:1.15; }
+  .tile .f { font:11px Menlo, monospace; color:var(--ink2); margin-top:2px; }
+  .tag { position:absolute; left:5px; top:5px; font:600 10.5px Arial; color:#4b43a8; background:#e6e3fb; padding:1px 4px; border-radius:2px; }
+  .row { position:absolute; box-sizing:border-box; height:40px; border:1.4px solid var(--box); background:#fff; display:flex; align-items:center; gap:10px; padding:0 10px; font-size:14px; }
+  .row small { color:var(--ink2); font-size:11.5px; margin-left:auto; }
+  .ext { position:absolute; box-sizing:border-box; border:1.4px solid var(--box); background:#fff; display:flex; align-items:center; gap:14px; padding:0 16px; }
+  .ext b { font-size:16px; font-weight:600; display:block; }
+  .ext span.chip { display:inline-block; margin-top:0; font-size:10.5px; color:#5b616a; }
+  .ext span:not(.chip) { font-size:12.5px; color:var(--ink2); display:block; margin-top:3px; line-height:1.3; }
+  .cap { position:absolute; text-align:center; font-size:14px; }
+  .chip { display:inline-block; font:600 10.5px Arial; padding:1px 5px; border-radius:2px; margin-left:4px; vertical-align:1px; }
+  .chip.m { color:#4b43a8; background:#e6e3fb; }
+  .chip.g { color:#08795a; background:#dff3ea; }
+  .chip.s { color:#5b616a; background:#eceef1; }
+  .al { position:absolute; font-size:12.5px; color:#40464e; background:#fff; padding:0 3px; }
+  .legend { position:absolute; left:20px; top:842px; font-size:13px; color:var(--ink2); display:flex; gap:26px; align-items:center; }
+  .legend i { display:inline-block; width:34px; height:0; border-top:2.4px solid var(--pur); margin-right:7px; vertical-align:4px; }
+</style>
+</head>
+<body>
+
+<!-- icon symbols -->
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <symbol id="i-sensor" viewBox="0 0 32 32"><g fill="none" stroke="#3b4048" stroke-width="2" stroke-linecap="round"><path d="M14 6v13.5a4.5 4.5 0 1 0 4 0V6a2 2 0 0 0-4 0z"/><path d="M22 9h4M22 13h3M22 17h4"/></g><circle cx="16" cy="23.5" r="2.2" fill="#f08a24"/></symbol>
+    <symbol id="i-risk" viewBox="0 0 32 32"><g fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 25a11 11 0 0 1 22 0" stroke="#3b4048"/><path d="M16 25l6-8" stroke="#f08a24"/><path d="M8 18l2 1.5M16 14v2.5M24 18l-2 1.5" stroke="#3b4048"/></g></symbol>
+    <symbol id="i-bolt" viewBox="0 0 32 32"><path d="M18 3L7 18h8l-2 11 12-16h-8z" fill="none" stroke="#6a5ae0" stroke-width="2" stroke-linejoin="round"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 32 32"><g fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 4l10 4v7c0 6.5-4.3 11-10 13-5.7-2-10-6.5-10-13V8z" stroke="#3b4048"/><path d="M11.5 16l3.2 3.2 6-6.4" stroke="#f08a24"/></g></symbol>
+    <symbol id="i-ask" viewBox="0 0 32 32"><g fill="none" stroke="#3b4048" stroke-width="2" stroke-linejoin="round"><path d="M5 7h22v14H14l-6 5v-5H5z"/></g><g fill="#6a5ae0"><circle cx="11" cy="14" r="1.7"/><circle cx="16" cy="14" r="1.7"/><circle cx="21" cy="14" r="1.7"/></g></symbol>
+    <symbol id="i-log" viewBox="0 0 32 32"><g fill="none" stroke="#3b4048" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="4" width="18" height="24" rx="2"/><path d="M11 11h10M11 16h10M11 21h5"/></g><circle cx="23" cy="24" r="4.5" fill="#fff" stroke="#f08a24" stroke-width="2"/><path d="M23 21.8v2.4l1.6 1" stroke="#f08a24" stroke-width="1.6" fill="none" stroke-linecap="round"/></symbol>
+    <symbol id="i-gauge" viewBox="0 0 32 32"><g fill="none" stroke-width="2" stroke-linecap="round"><rect x="5" y="7" width="22" height="18" rx="2" stroke="#3b4048"/><path d="M9 20h3M9 16h7M9 12h11" stroke="#6a5ae0"/><path d="M5 11h22" stroke="#f08a24" stroke-dasharray="2 2.5"/></g></symbol>
+    <symbol id="i-plan" viewBox="0 0 32 32"><g fill="none" stroke="#3b4048" stroke-width="2" stroke-linecap="round"><rect x="5" y="6" width="22" height="21" rx="2"/><path d="M5 12h22M11 4v4M21 4v4"/></g><rect x="9" y="16" width="6" height="3" fill="#6a5ae0"/><rect x="17" y="21" width="7" height="3" fill="#f08a24"/></symbol>
+    <symbol id="i-chat" viewBox="0 0 32 32"><g fill="none" stroke="#3b4048" stroke-width="2" stroke-linejoin="round"><path d="M4 8h16v11h-9l-5 4v-4H4z"/><path d="M20 12h8v11h-2v3.5L22 23h-6v-4" stroke="#6a5ae0"/></g></symbol>
+    <symbol id="i-chart" viewBox="0 0 32 32"><g fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5v22h22" stroke="#3b4048"/><path d="M9 21l5-6 4 3 7-9" stroke="#2f9e6a"/></g></symbol>
+    <symbol id="i-user" viewBox="0 0 32 32"><g fill="none" stroke="#3b4048" stroke-width="2" stroke-linecap="round"><circle cx="16" cy="11" r="5"/><path d="M6 27c1-6 5-8.5 10-8.5s9 2.5 10 8.5"/></g></symbol>
+    <symbol id="i-globe" viewBox="0 0 32 32"><g fill="none" stroke="#3b4048" stroke-width="2"><circle cx="16" cy="16" r="11"/><path d="M5 16h22M16 5c3.5 3.5 3.5 18.5 0 22M16 5c-3.5 3.5-3.5 18.5 0 22"/></g><circle cx="23" cy="9" r="3" fill="#f08a24"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 64 64"><g fill="none" stroke="#2878c8" stroke-width="3.2" stroke-linecap="round"><circle cx="30" cy="32" r="22"/><rect x="21" y="30" width="18" height="15" rx="2.5"/><path d="M24.5 30v-5a5.5 5.5 0 0 1 11 0v5"/><path d="M45 17l6-6"/><circle cx="53" cy="9" r="3"/></g><circle cx="30" cy="37.5" r="2" fill="#2878c8"/></symbol>
+    <symbol id="i-home" viewBox="0 0 32 32"><g fill="none" stroke="#3b4048" stroke-width="2" stroke-linejoin="round"><path d="M5 15L16 6l11 9M8 13v13h16V13"/></g><rect x="13" y="18" width="6" height="8" fill="#f08a24"/></symbol>
+    <symbol id="i-cloud" viewBox="0 0 32 32"><path d="M9 24a6 6 0 0 1-.5-12 8 8 0 0 1 15.2 2A5 5 0 0 1 23 24z" fill="none" stroke="#3b4048" stroke-width="2" stroke-linejoin="round"/><path d="M13 19l3-3 3 3M16 16v6" stroke="#a50034" stroke-width="2" fill="none" stroke-linecap="round"/></symbol>
+    <symbol id="i-ai" viewBox="0 0 32 32"><g fill="none" stroke-width="2" stroke-linejoin="round"><path d="M16 4l2.8 7.2L26 14l-7.2 2.8L16 24l-2.8-7.2L6 14l7.2-2.8z" stroke="#6a5ae0"/><path d="M25 21l1 2.5 2.5 1-2.5 1L25 28l-1-2.5-2.5-1 2.5-1z" stroke="#f08a24" stroke-width="1.6"/></g></symbol>
+    <symbol id="i-db" viewBox="0 0 48 48"><g fill="none" stroke="#0f6a8f" stroke-width="2.6"><ellipse cx="24" cy="11" rx="14" ry="5"/><path d="M10 11v26c0 2.8 6.3 5 14 5s14-2.2 14-5V11"/><path d="M10 20c0 2.8 6.3 5 14 5s14-2.2 14-5M10 28.5c0 2.8 6.3 5 14 5s14-2.2 14-5"/></g></symbol>
+    <symbol id="i-tick" viewBox="0 0 24 24"><g fill="none" stroke="#3b4048" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></g></symbol>
+    <symbol id="i-cal" viewBox="0 0 24 24"><g fill="none" stroke="#3b4048" stroke-width="1.8" stroke-linecap="round"><rect x="4" y="5" width="16" height="15" rx="1.5"/><path d="M4 9.5h16M8.5 3v4M15.5 3v4"/></g></symbol>
+    <symbol id="i-loop" viewBox="0 0 24 24"><g fill="none" stroke="#3b4048" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19 9a7.5 7.5 0 0 0-13.5-1.5M5 15a7.5 7.5 0 0 0 13.5 1.5"/><path d="M5 4v4h4M19 20v-4h-4"/></g></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3l2 5.5L19.5 10.5 14 12.5 12 18l-2-5.5L4.5 10.5 10 8.5z" fill="none" stroke="#6a5ae0" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24"><g fill="none" stroke="#3b4048" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/></g></symbol>
+    <symbol id="i-sim" viewBox="0 0 24 24"><g fill="none" stroke="#3b4048" stroke-width="1.8" stroke-linecap="round"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 9h8M8 13h5"/></g><circle cx="16" cy="16" r="2" fill="#f08a24"/></symbol>
+    <marker id="ap" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5 0 10z" fill="#6a5ae0"/></marker>
+    <marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5 0 10z" fill="#7d838c"/></marker>
+  </defs>
+</svg>
+
+<!-- ============ CLIENTS ============ -->
+<div class="z solid" style="left:20px;top:110px;width:290px;height:500px"><div class="lbl">Clients</div></div>
+<div class="z dash" style="left:45px;top:140px;width:240px;height:140px"></div>
+<svg class="z" style="left:62px;top:152px" width="206" height="150" viewBox="0 0 206 150">
+  <rect x="3" y="2" width="200" height="104" rx="3" fill="#eef4fb" stroke="#9aa0a8" stroke-width="1.4"/>
+  <rect x="20" y="16" width="56" height="76" rx="6" fill="#fff" stroke="#c9ced6"/>
+  <rect x="26" y="24" width="44" height="12" rx="3" fill="#e6e3fb"/><rect x="26" y="40" width="44" height="20" rx="3" fill="#f3f4f6"/><rect x="26" y="64" width="20" height="20" rx="3" fill="#fff1e2"/><rect x="50" y="64" width="20" height="20" rx="3" fill="#dff3ea"/>
+  <text x="90" y="44" font-family="Menlo, monospace" font-size="12" fill="#3b4048">HTML · CSS</text>
+  <text x="90" y="62" font-family="Menlo, monospace" font-size="12" fill="#3b4048">vanilla JS</text>
+  <text x="90" y="80" font-family="Menlo, monospace" font-size="12" fill="#6a5ae0">service worker</text>
+  <path d="M103 106v14M83 122h40" stroke="#9aa0a8" stroke-width="1.6"/>
+</svg>
+<div class="cap" style="left:20px;top:285px;width:290px">Web (PC) <span class="chip m">FR-4</span></div>
+
+<svg class="z" style="left:72px;top:330px" width="186" height="150" viewBox="0 0 186 150">
+  <rect x="14" y="2" width="74" height="140" rx="12" fill="#fff" stroke="#9aa0a8" stroke-width="1.6"/>
+  <rect x="21" y="16" width="60" height="112" rx="4" fill="#f6f7f9"/>
+  <rect x="26" y="22" width="50" height="16" rx="4" fill="#e6e3fb"/><rect x="26" y="42" width="50" height="34" rx="4" fill="#fff" stroke="#e1e4e8"/><rect x="26" y="80" width="23" height="22" rx="4" fill="#fff1e2"/><rect x="53" y="80" width="23" height="22" rx="4" fill="#dff3ea"/><rect x="26" y="106" width="50" height="16" rx="4" fill="#fff" stroke="#e1e4e8"/>
+  <rect x="104" y="30" width="72" height="72" rx="14" fill="#fff" stroke="#9aa0a8" stroke-width="1.6"/>
+  <path d="M140 46c10 0 18 6 18 15v13h-36V61c0-9 8-15 18-15z" fill="#3ddc84"/><circle cx="133" cy="61" r="2.3" fill="#fff"/><circle cx="147" cy="61" r="2.3" fill="#fff"/><path d="M128 44l-4-6M152 44l4-6" stroke="#3ddc84" stroke-width="2.6" stroke-linecap="round"/>
+  <text x="140" y="92" text-anchor="middle" font-family="Arial" font-size="9.5" font-weight="700" fill="#3b4048">Capacitor</text>
+</svg>
+<div class="cap" style="left:20px;top:488px;width:290px">Mobile web (PWA) · Android app <span class="chip m">FR-4</span></div>
+<div class="cap" style="left:20px;top:512px;width:290px;font-size:12.5px;color:#59606a">Home · Devices · Energy · Activity<br>English, 한국어 and 7 more languages</div>
+
+<!-- ============ DNS ============ -->
+<div class="z dash" style="left:385px;top:22px;width:150px;height:52px"><div class="lbl">DNS</div>
+  <div style="text-align:center;margin-top:17px;font-size:15px">DuckDNS</div></div>
+
+<!-- ============ AWS ============ -->
+<div class="z dash" style="left:340px;top:100px;width:1000px;height:728px"><div class="lbl" style="left:150px">AWS Cloud</div></div>
+<div class="z solid" style="left:358px;top:126px;width:964px;height:690px"><div class="lbl" style="left:190px">AWS Lightsail · Linux · Python 3.12</div></div>
+
+<!-- Caddy -->
+<div class="z solid" style="left:385px;top:200px;width:150px;height:170px;text-align:center">
+  <svg width="72" height="72" style="margin-top:22px"><use href="#i-lock"/></svg>
+  <div style="font-size:16px;margin-top:6px">Caddy</div>
+  <div style="font-size:12px;color:#59606a;margin-top:3px">HTTPS · auto TLS</div>
+</div>
+
+<!-- Backend -->
+<div class="z solid" style="left:595px;top:160px;width:528px;height:400px"><div class="lbl">FSD-Home server · standard library only</div></div>
+<div style="position:absolute;left:612px;top:176px">
+  <!-- row 1 -->
+  <div class="tile" style="left:0;top:0"><span class="tag">FR-1</span><svg class="ico" width="34" height="34"><use href="#i-sensor"/></svg><div class="n">Sensor reader</div><div class="f">sensors.py</div></div>
+  <div class="tile" style="left:126px;top:0"><span class="tag">FR-2</span><svg class="ico" width="34" height="34"><use href="#i-risk"/></svg><div class="n">Risk engine</div><div class="f">risk.py</div></div>
+  <div class="tile" style="left:252px;top:0"><span class="tag">FR-3</span><svg class="ico" width="34" height="34"><use href="#i-bolt"/></svg><div class="n">Proactive engine</div><div class="f">proactive.py</div></div>
+  <div class="tile" style="left:378px;top:0"><span class="tag">FR-5</span><svg class="ico" width="34" height="34"><use href="#i-shield"/></svg><div class="n">Safety policy</div><div class="f">policy.py</div></div>
+  <!-- row 2 -->
+  <div class="tile" style="left:0;top:122px"><span class="tag">FR-3</span><svg class="ico" width="34" height="34"><use href="#i-ask"/></svg><div class="n">Approval queue</div><div class="f">approval.py</div></div>
+  <div class="tile" style="left:126px;top:122px"><span class="tag">FR-6</span><svg class="ico" width="34" height="34"><use href="#i-log"/></svg><div class="n">Audit gate</div><div class="f">audit.py</div></div>
+  <div class="tile hi" style="left:252px;top:122px"><span class="tag">FR-8</span><svg class="ico" width="34" height="34"><use href="#i-gauge"/></svg><div class="n">Budget · max kW</div><div class="f">budget.py</div></div>
+  <div class="tile" style="left:378px;top:122px"><span class="tag">FR-8</span><svg class="ico" width="34" height="34"><use href="#i-plan"/></svg><div class="n">Load planner</div><div class="f">loadplan.py</div></div>
+  <!-- row 3 -->
+  <div class="tile" style="left:0;top:244px"><span class="tag">FR-4</span><svg class="ico" width="34" height="34"><use href="#i-chat"/></svg><div class="n">Command reader</div><div class="f">nlu.py · agent.py</div></div>
+  <div class="tile" style="left:126px;top:244px"><span class="tag">FR-7</span><svg class="ico" width="34" height="34"><use href="#i-chart"/></svg><div class="n">Savings report</div><div class="f">savings.py</div></div>
+  <div class="tile" style="left:252px;top:244px"><span class="tag">FR-7</span><svg class="ico" width="34" height="34"><use href="#i-globe"/></svg><div class="n">Region presets</div><div class="f">regions.py</div></div>
+  <div class="tile" style="left:378px;top:244px"><svg class="ico" width="34" height="34"><use href="#i-user"/></svg><div class="n">Login</div><div class="f">auth.py</div></div>
+</div>
+
+<!-- Background loops -->
+<div class="z solid" style="left:1160px;top:160px;width:150px;height:322px"><div class="lbl">Background loops</div></div>
+<div class="row" style="left:1174px;top:180px;width:132px"><svg width="20" height="20"><use href="#i-sim"/></svg>Simulator</div>
+<div class="row" style="left:1174px;top:228px;width:132px"><svg width="20" height="20"><use href="#i-tick"/></svg>1 Hz tick</div>
+<div class="row" style="left:1174px;top:276px;width:132px"><svg width="20" height="20"><use href="#i-loop"/></svg>Agent loop</div>
+<div class="row" style="left:1174px;top:324px;width:132px"><svg width="20" height="20"><use href="#i-cal"/></svg>Scheduler</div>
+<div class="row" style="left:1174px;top:372px;width:132px;border-color:#6a5ae0;background:#efedfd"><svg width="20" height="20"><use href="#i-spark"/></svg>AI advisor</div>
+<div class="row" style="left:1174px;top:420px;width:132px"><svg width="20" height="20"><use href="#i-bell"/></svg>Live alerts</div>
+
+<!-- Device adapter -->
+<div class="z solid" style="left:595px;top:620px;width:420px;height:162px"><div class="lbl">Device adapter · devices/</div></div>
+<div class="z" style="left:620px;top:642px;width:180px;text-align:center">
+  <svg width="40" height="40"><use href="#i-home"/></svg>
+  <div style="font-size:14px;margin-top:4px">Simulated home</div>
+  <div style="font-size:12px;color:#59606a;margin-top:2px">11 appliances · mock.py</div>
+  <span class="chip g" style="margin-top:6px">RUNNING IN DEMO</span>
+</div>
+<div class="z" style="left:815px;top:642px;width:180px;text-align:center">
+  <svg width="40" height="40"><use href="#i-cloud"/></svg>
+  <div style="font-size:14px;margin-top:4px">ThinQ adapter</div>
+  <div style="font-size:12px;color:#59606a;margin-top:2px">thinq.py</div>
+  <span class="chip s" style="margin-top:6px">CODE-READY · DRY RUN</span>
+</div>
+
+<!-- Database -->
+<div class="z solid" style="left:1055px;top:606px;width:255px;height:176px"><div class="lbl">Database</div></div>
+<div class="z" style="left:1055px;top:620px;width:255px;text-align:center">
+  <svg width="48" height="48"><use href="#i-db"/></svg>
+  <div style="font-size:16px;margin-top:4px">SQLite <span style="color:#59606a;font-size:12.5px">(WAL)</span></div>
+  <div style="font-size:12px;color:#59606a;margin-top:5px;line-height:1.35">audit_log: append-only,<br>triggers block edit/delete<br>jobs · messages · preferences</div>
+</div>
+
+<!-- ============ EXTERNAL ============ -->
+<div class="z solid" style="left:1370px;top:110px;width:310px;height:410px"><div class="lbl">External</div></div>
+<div class="ext" style="left:1390px;top:146px;width:270px;height:108px">
+  <svg width="40" height="40" style="flex:none"><use href="#i-ai"/></svg>
+  <div><b>LLM API <span class="chip g">ON IN DEMO</span></b><span>glm&#8209;4&#8209;flash · <b style="display:inline;font-size:12.5px">Strict:</b> suggests, asks first. <b style="display:inline;font-size:12.5px;color:#6a5ae0">Extreme:</b> pauses chores itself, then reports</span></div></div>
+<div class="ext" style="left:1390px;top:276px;width:270px;height:96px">
+  <svg width="40" height="40" style="flex:none"><use href="#i-cloud"/></svg>
+  <div><b>LG ThinQ cloud</b><span>real LG appliances, e.g. built-in washer FY9WTB</span></div></div>
+<div class="ext" style="left:1390px;top:402px;width:270px;height:96px">
+  <svg width="40" height="40" style="flex:none"><use href="#i-globe"/></svg>
+  <div><b>Tariff &amp; CO₂ data</b><span>KEPCO · EIA · Ofgem · BDEW · CRE · ARERA, national grid factors</span></div></div>
+
+<!-- ============ ARROWS ============ -->
+<svg class="z" style="left:0;top:0;pointer-events:none" width="1700" height="860">
+  <g fill="none" stroke="#6a5ae0" stroke-width="2.4" marker-start="url(#ap)" marker-end="url(#ap)">
+    <path d="M312 228H383"/>                         <!-- web ↔ caddy -->
+    <path d="M312 400H330V340H383"/>                <!-- mobile ↔ caddy -->
+    <path d="M537 262H593"/>                         <!-- caddy ↔ server -->
+    <path d="M805 562V618"/>                         <!-- server ↔ adapter -->
+    <path d="M1125 300H1158"/>                       <!-- server ↔ loops -->
+  </g>
+  <g fill="none" stroke="#6a5ae0" stroke-width="2.4" marker-end="url(#ap)">
+    <path d="M1040 562V650H1053"/>                   <!-- server → db -->
+    <path d="M1235 484V604"/>                        <!-- loops → db -->
+  </g>
+  <g fill="none" stroke="#7d838c" stroke-width="1.8">
+    <path d="M460 76V198" stroke-dasharray="5 4" marker-end="url(#ag)"/>                          <!-- dns → caddy -->
+    <path d="M1305 392H1352V200H1388" stroke="#6a5ae0" stroke-width="2.4" marker-start="url(#ap)" marker-end="url(#ap)"/>  <!-- advisor ↔ LLM -->
+    <path d="M1017 750H1032V798H1362V324H1388" marker-start="url(#ag)" marker-end="url(#ag)" stroke-dasharray="5 4"/> <!-- adapter ↔ thinq -->
+    <path d="M1388 450H1342V545H1125" stroke-dasharray="5 4" marker-end="url(#ag)"/>              <!-- tariff → presets -->
+  </g>
+</svg>
+<div class="al" style="left:546px;top:240px;color:#6a5ae0">/api</div>
+<div class="al" style="left:550px;top:270px;color:#6a5ae0">SSE</div>
+<div class="al" style="left:318px;top:206px;color:#6a5ae0">HTTPS</div>
+<div class="al" style="left:815px;top:580px">apply() · state</div>
+<div class="al" style="left:928px;top:596px">write before act</div>
+<div class="al" style="left:1120px;top:790px;font-size:11.5px">LG JSON payload</div>
+<div class="al" style="left:1248px;top:526px;font-size:11.5px">copied by hand</div>
+
+<div class="legend">
+  <span><i></i>running in the demo</span>
+  <span><i style="border-top:2px dashed #7d838c"></i>external · optional / code-ready</span>
+  <span><span class="chip m" style="margin:0 6px 0 0">FR-n</span>functional requirement in the spec</span>
+  <span><span class="tile hi" style="position:static;display:inline-block;width:22px;height:14px;padding:0;vertical-align:-2px;margin-right:6px"></span>Extreme saving lives here</span>
+</div>
+</body>
+</html>
