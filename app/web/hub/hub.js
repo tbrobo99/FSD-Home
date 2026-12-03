@@ -595,7 +595,8 @@ document.addEventListener("click", async (ev) => {
     const v = $("#kwh").value.trim();
     const n = Number(v);
     if (v === "" || !Number.isFinite(n) || n <= 0 || n > 100000) { toast(t("badBudget")); return; }
-    const r = await api("/api/budget", { method: "POST", body: JSON.stringify({ budget_kwh: n, strict_mode: true }) });
+    const strict = budget && typeof budget.strict_mode === "boolean" ? budget.strict_mode : true;
+    const r = await api("/api/budget", { method: "POST", body: JSON.stringify({ budget_kwh: n, strict_mode: strict }) });
     toast(r.error || `${t("budgetPh")}: ${n} kWh`);
     $("#kwh").blur(); return refresh();
   }
