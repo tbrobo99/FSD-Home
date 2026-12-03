@@ -15,8 +15,8 @@ not infer a final submission from a filename or modification date.
 | Report architecture source | [`figures/src/architecture-v4.html`](figures/src/architecture-v4.html) | Source for regenerating the report diagram |
 | Demo | [Hosted Hub](https://fsd-home-demo.duckdns.org/hub/#home) and [`../README.md#fsd-demo-scenarios`](../README.md#fsd-demo-scenarios) | Verify the hosted endpoint immediately before presenting |
 | Core code | [`../app/`](../app/) | Server, agent, policy, budget, audit, UI, and device adapters |
-| Run and deployment | [`../README.md#quick-start`](../README.md#quick-start), [`DEPLOY.md`](DEPLOY.md), [`APP.md`](APP.md) | Local run plus optional deployment and Android notes |
-| Tests | [`../README.md#tests`](../README.md#tests), [`TEST_PLAN.md`](TEST_PLAN.md), [`../tests/`](../tests/) | Unit suite, evaluation, and historical test plan |
+| Run and deployment | [`../README.md#links`](../README.md#links), [`DEPLOY.md`](DEPLOY.md), [`APP.md`](APP.md) | Run locally is one row in the README Links table; deployment and app notes are optional |
+| Tests | [`../README.md#verification`](../README.md#verification), [`TEST_PLAN.md`](TEST_PLAN.md), [`../tests/`](../tests/) | Unit suite, evaluation, and historical test plan |
 | Evaluation | [`eval/week.md`](eval/week.md), [`eval/week.svg`](eval/week.svg), [`eval/week.json`](eval/week.json) | Reproducible simulated-week outputs |
 
 ## Report and slides status
