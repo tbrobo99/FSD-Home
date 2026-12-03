@@ -1,8 +1,8 @@
 {
-  "name": "proactive-senior-care-comfort-agent",
+  "name": "fsd-home",
   "version": "0.1.0",
   "private": true,
-  "description": "Capacitor wrapper that packages app/web as an Android app",
+  "description": "Optional Capacitor tooling for the FSD-Home web interface",
   "scripts": {
     "sync": "cap sync android",
     "open": "cap open android"
