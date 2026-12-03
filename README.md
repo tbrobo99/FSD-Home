@@ -16,7 +16,7 @@ control path cannot bypass the household's energy or safety rules.
 | Live demo | [FSD-Home Hub](https://fsd-home-demo.duckdns.org/hub/#home) |
 | Run locally | `python run.py` → `http://127.0.0.1:8848` (standard library only) |
 | Report | [Phase 2 PDF](<docs/archive/phase2/Phase 2 Project_C&D.pdf>) · [latest LaTeX source](docs/project_specifications_final.tex) |
-| Architecture | [Full-size diagram](docs/figures/architecture-v4.png) |
+| Architecture | [Report figure, five layers](docs/figures/architecture-v4.png) |
 | Test plan | [TEST_PLAN.md](docs/TEST_PLAN.md) |
 | Evaluation | [Simulated-week results](docs/eval/week.md) |
 | Documentation | [Documentation index](docs/README.md) |
@@ -56,11 +56,12 @@ is available behind a dry-run-first adapter.
 
 ## Architecture
 
-![FSD-Home system architecture](docs/figures/architecture-v4.png)
+![FSD-Home system architecture](docs/figures/architecture-v5.png)
 
-The system is divided into interface, input, decision, execution, and storage layers. Sensor and
-device state remain on the deterministic path. The optional model is called only when a decision
-needs ranking or explanation; it does not own timing, approval, or device safety.
+Modules are grouped by the functional requirement each one implements; the report's five-layer
+view is [`architecture-v4.png`](docs/figures/architecture-v4.png). Sensor and device state remain
+on the deterministic path. The optional model is called only when a decision needs ranking or
+explanation; it does not own timing, approval, or device safety.
 
 Core modules:
 
