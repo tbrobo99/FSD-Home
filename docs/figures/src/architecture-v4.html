@@ -56,8 +56,8 @@
 
 <!-- ================= USERS (outside, top) ================= -->
 <div class="zone ext" style="left:560px;top:96px;width:600px;height:96px"><div class="zt">Users</div></div>
-<div class="box out" style="left:585px;top:122px;width:260px;height:58px"><h3>Phone (PWA)</h3><p>Chrome / Safari, voice or text</p></div>
-<div class="box out" style="left:875px;top:122px;width:260px;height:58px"><h3>Laptop browser</h3><p>same web app</p></div>
+<div class="box out" style="left:585px;top:122px;width:260px;height:58px"><h3>Phone browser</h3><p>responsive Hub webpage</p></div>
+<div class="box out" style="left:875px;top:122px;width:260px;height:58px"><h3>Laptop browser</h3><p>same Hub webpage</p></div>
 
 <!-- ================= EXTERNAL DATA SOURCES (outside, left) ================= -->
 <div class="zone ext" style="left:20px;top:228px;width:290px;height:560px"><div class="zt">External data sources</div></div>
@@ -81,12 +81,12 @@
 <div class="zone ext" style="left:1390px;top:228px;width:290px;height:176px"><div class="zt">External service</div></div>
 <div id="llm" class="box next" style="left:1406px;top:262px;width:258px;height:130px">
   <h3>LLM API (optional)</h3>
-  <p>glm-4-flash; reads requests, ranks Level 1 options, small talk. Code checks its output; rules decide if it fails.</p>
+  <p>glm-4-flash; ranks Level 1 and load plans; energy advisor (advisor.py); small talk. Code validates output; rules fall back.</p>
 </div>
 
 <div class="zone ext" style="left:1390px;top:560px;width:290px;height:300px"><div class="zt">Home appliances</div></div>
 <div id="a1" class="box out" style="left:1406px;top:594px;width:258px;height:112px">
-  <h3>Simulated appliances ×11</h3>
+  <h3>Simulated appliances ×12</h3>
   <p>AC, washer, dryer, fridge, oven, cooktop, dehumidifier…</p>
   <span class="tag now">RUNNING IN DEMO</span>
 </div>
@@ -101,7 +101,7 @@
 
 <!-- Interface layer -->
 <div class="band" style="left:358px;top:262px;width:984px;height:116px"><div class="bt">① Interface</div></div>
-<div id="ui" class="box" style="left:374px;top:288px;width:290px;height:78px"><h3>Web UI</h3><div class="f">app/web/</div><p>Home · Schedule · Assistant · Energy</p></div>
+<div id="ui" class="box" style="left:374px;top:288px;width:290px;height:78px"><h3>Hub Web UI</h3><div class="f">app/web/hub/</div><p>Home · Devices · Energy · Activity · Menu</p></div>
 <div id="api" class="box" style="left:690px;top:288px;width:330px;height:78px"><h3>REST API + live alerts</h3><div class="f">server.py · events.py (SSE)</div><p>/api/snapshot · chat · control · budget</p></div>
 <div id="auth" class="box safety" style="left:1046px;top:288px;width:280px;height:78px"><h3>Login gate</h3><div class="f">auth.py</div><p>demo password, 24 h cookie</p></div>
 
@@ -143,8 +143,8 @@
 
 <!-- Execution layer -->
 <div class="band" style="left:1106px;top:394px;width:236px;height:470px"><div class="bt">④ Execution</div></div>
-<div id="bud" class="box safety" style="left:1120px;top:580px;width:172px;height:136px">
-  <h3>Energy budget gate</h3><div class="f">budget.py</div><p>ALLOW · BLOCK · DELAY; kWh + max kW; fails closed</p>
+<div id="bud" class="box safety" style="left:1120px;top:580px;width:172px;height:148px">
+  <h3>Energy gate</h3><div class="f">budget.py · loadplan.py</div><p>verdicts · plans · fail-closed<br>Extreme: 70% peak · daily quota</p>
 </div>
 <div id="aud" class="box safety" style="left:1120px;top:738px;width:172px;height:82px">
   <h3>Audit gate</h3><div class="f">audit.py</div><p>intent → act → result</p>
@@ -159,7 +159,7 @@
 <div class="band" style="left:358px;top:880px;width:984px;height:132px"><div class="bt">⑤ Storage</div></div>
 <div id="db" class="box store" style="left:374px;top:906px;width:952px;height:92px">
   <h3>SQLite · app.db <span style="font:600 13px Menlo,monospace;color:var(--blue)">db.py</span></h3>
-  <p>audit_log and energy_decisions (append-only; triggers block edit and delete) · energy_state · energy_settings · messages · logs · jobs · preferences — one file</p>
+  <p>audit_log + energy_decisions (append-only) · energy_state · energy_settings · energy_daily · jobs · messages · logs · learned_preferences</p>
 </div>
 
 
