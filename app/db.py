@@ -143,9 +143,45 @@ def conn():
         c.close()
 
 
+def _migrate(c: sqlite3.Connection) -> None:
+    """Bring an older on-disk DB up to the current FR-8 schema.
+
+    Before the monthly-budget rework, `energy_state` used a `period` column
+    and an `id` primary key, with no `last_accrual_ts`. `CREATE TABLE IF NOT
+    EXISTS` cannot change a table that is already there, so the first budget
+    read on such a database failed with "no such column: period_key". Copy
+    the rows into the current shape instead of dropping the user's history.
+    Safe to call repeatedly: a current table is left untouched.
+    """
+    cols = {r[1] for r in c.execute("PRAGMA table_info(energy_state)")}
+    if not cols or ("period_key" in cols and "last_accrual_ts" in cols):
+        return
+    if "period" not in cols:
+        # Unrecognised shape: do not guess at a conversion. Let the real
+        # error surface rather than silently discarding someone's data.
+        return
+    last = "last_accrual_ts" if "last_accrual_ts" in cols else "NULL"
+    c.execute("ALTER TABLE energy_state RENAME TO energy_state_old")
+    c.execute("""CREATE TABLE energy_state (
+        period_key       TEXT PRIMARY KEY,
+        used_kwh         REAL NOT NULL DEFAULT 0,
+        budget_kwh       REAL NOT NULL,
+        strict_mode      INTEGER NOT NULL DEFAULT 1,
+        last_accrual_ts  TEXT,
+        updated_at       TEXT
+    )""")
+    c.execute(f"""INSERT OR REPLACE INTO energy_state
+        (period_key, used_kwh, budget_kwh, strict_mode, last_accrual_ts, updated_at)
+        SELECT period, COALESCE(used_kwh, 0), COALESCE(budget_kwh, 100),
+               COALESCE(strict_mode, 1), {last}, updated_at
+        FROM energy_state_old""")
+    c.execute("DROP TABLE energy_state_old")
+
+
 def init() -> None:
     with _lock, conn() as c:
         c.executescript(SCHEMA)
+        _migrate(c)
 
 
 def now_iso() -> str:

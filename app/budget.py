@@ -382,7 +382,14 @@ def can_start(adapter, device_id: str, actions: list[dict], *,
         return {**base, "decision": ALLOW,
                 "reason": "offline; deferred to adapter"}
 
-    starts = any(a.get("action") == "power" and a.get("value") for a in (actions or []))
+    # "start" is how the washer's Remote Start button reaches this gate: it
+    # launches the pre-selected program on the appliance itself, so it draws
+    # the same power as a power-on and must pass the same FR-8 checks. Treating
+    # it as "not a starting action" would leave that UI path ungated.
+    starts = any(
+        (a.get("action") == "power" and a.get("value")) or a.get("action") == "start"
+        for a in (actions or [])
+    )
     if not starts and not any(a.get("action") == "temperature" for a in (actions or [])):
         return {**base, "decision": ALLOW, "reason": "not a starting action"}
 

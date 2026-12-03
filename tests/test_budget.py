@@ -111,6 +111,22 @@ class BudgetTest(unittest.TestCase):
         self.assertEqual(v["decision"], budget.BLOCK)
         self.assertIn("remaining", v["reason"])
 
+    def test_remote_start_action_is_gated_like_power_on(self):
+        # The washer card's "Start wash program" button sends {"action":"start"}
+        # (thinq.py maps it to operation.washerOperationMode=START). FR-8 says
+        # every start passes the same gate, so a spent budget must block it.
+        budget.set_budget(0.01, now=self.offpeak)
+        v = budget.can_start(self.adapter, "washer",
+                             [{"action": "start"}], now=self.offpeak)
+        self.assertEqual(v["decision"], budget.BLOCK)
+        self.assertIn("remaining", v["reason"])
+
+    def test_remote_start_is_delayed_during_peak(self):
+        v = budget.can_start(self.adapter, "washer",
+                             [{"action": "start"}], now=self.peak)
+        self.assertEqual(v["decision"], budget.DELAY)
+        self.assertIn("scheduled_at", v)
+
     def test_estimate_and_actual_are_not_confused(self):
         v = budget.can_start(self.adapter, "washer",
                              [{"action": "power", "value": True}], now=self.offpeak)
@@ -286,6 +302,58 @@ class GateFailureTest(unittest.TestCase):
         self.assertFalse(r["ok"])
         for did in ("ac_living", "ac_bedroom", "purifier", "washer"):
             self.assertFalse(self.adapter.get_state(did).get("power"))
+
+
+class LegacySchemaTest(unittest.TestCase):
+    """An installation upgraded from the old `period` table must keep working."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self._orig = (db.DATA_DIR, db.DB_PATH)
+        db.DATA_DIR = Path(self._tmp.name)
+        db.DB_PATH = db.DATA_DIR / "test.db"
+        # Build the pre-FR-8 shape by hand, before init() can create a new one.
+        c = sqlite3.connect(db.DB_PATH)
+        try:
+            c.execute("""CREATE TABLE energy_state (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                period      TEXT,
+                budget_kwh  REAL NOT NULL,
+                used_kwh    REAL NOT NULL DEFAULT 0,
+                strict_mode INTEGER NOT NULL DEFAULT 1,
+                llm_decide  INTEGER DEFAULT 0,
+                updated_at  TEXT
+            )""")
+            c.execute(
+                "INSERT INTO energy_state (period,budget_kwh,used_kwh,strict_mode,updated_at)"
+                " VALUES (?,?,?,?,?)",
+                ("2026-11", 75.0, 12.5, 1, "2026-11-26T10:00:00"),
+            )
+            c.commit()
+        finally:
+            c.close()  # Windows keeps a handle on test.db until this closes
+
+    def tearDown(self):
+        db.DATA_DIR, db.DB_PATH = self._orig
+        self._tmp.cleanup()
+
+    def test_init_migrates_legacy_energy_state_and_keeps_history(self):
+        db.init()
+        s = budget.state(datetime(2026, 11, 26))
+        self.assertEqual(s["period"], "2026-11")
+        self.assertEqual(s["budget_kwh"], 75.0)
+        self.assertEqual(s["used_kwh"], 12.5)
+        c = sqlite3.connect(db.DB_PATH)
+        try:
+            cols = {r[1] for r in c.execute("PRAGMA table_info(energy_state)")}
+        finally:
+            c.close()
+        self.assertIn("period_key", cols)
+        self.assertIn("last_accrual_ts", cols)
+        self.assertNotIn("llm_decide", cols)
+        # Idempotent: a second init must not lose the migrated row.
+        db.init()
+        self.assertEqual(budget.state(datetime(2026, 11, 26))["used_kwh"], 12.5)
 
 
 if __name__ == "__main__":
