@@ -9,8 +9,10 @@ not infer a final submission from a filename or modification date.
 |---|---|---|
 | Project overview | [`../README.md`](../README.md) | Main entry point and current feature description |
 | Team | [`../README.md#team`](../README.md#team) | Four members and contact details |
-| Architecture | [`figures/architecture-v4.png`](figures/architecture-v4.png) | Current component architecture used by the report source |
-| Architecture source | [`figures/src/architecture-v4.html`](figures/src/architecture-v4.html) | Source for regenerating the current diagram |
+| Architecture | [`figures/architecture-v5.png`](figures/architecture-v5.png) | Current deployment and component architecture shown in the README |
+| Architecture source | [`figures/src/architecture-v5.html`](figures/src/architecture-v5.html) | Source for regenerating the current diagram |
+| Report architecture | [`figures/architecture-v4.png`](figures/architecture-v4.png) | Detailed five-layer diagram with data formats, used by the report source |
+| Report architecture source | [`figures/src/architecture-v4.html`](figures/src/architecture-v4.html) | Source for regenerating the report diagram |
 | Demo | [Hosted Hub](https://fsd-home-demo.duckdns.org/hub/#home) and [`../README.md#fsd-demo-scenarios`](../README.md#fsd-demo-scenarios) | Verify the hosted endpoint immediately before presenting |
 | Core code | [`../app/`](../app/) | Server, agent, policy, budget, audit, UI, and device adapters |
 | Run and deployment | [`../README.md#quick-start`](../README.md#quick-start), [`DEPLOY.md`](DEPLOY.md), [`APP.md`](APP.md) | Local run plus optional deployment and Android notes |
