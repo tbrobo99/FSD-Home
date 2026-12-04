@@ -14,7 +14,6 @@ control path cannot bypass the household's energy or safety rules.
 | Resource | Link |
 |---|---|
 | Live demo | [FSD-Home Hub](https://fsd-home-demo.duckdns.org/hub/#home) |
-| Run locally | `python run.py` → `http://127.0.0.1:8848` (standard library only) |
 | Report | [Phase 2 PDF](<docs/archive/phase2/Phase 2 Project_C&D.pdf>) · [latest LaTeX source](docs/project_specifications_final.tex) |
 | Architecture | [Report figure, five layers](docs/figures/architecture-v4.png) |
 | Test plan | [TEST_PLAN.md](docs/TEST_PLAN.md) |
@@ -149,7 +148,7 @@ FSD-Home/
 ├── eval/      # reproducible evaluation runners and dataset
 ├── tests/     # unit and regression tests
 ├── tools/     # icon generation and optional ThinQ inspection
-└── run.py     # local entry point
+└── run.py     # Python server entry point
 ```
 
 Historical Phase 2 documents and superseded visual assets are retained under `docs/archive/` so
