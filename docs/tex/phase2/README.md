@@ -1,12 +1,14 @@
 # Documentation A and B, in LaTeX
 
-The course asks for the documentation (A and B) as a LaTeX file inside version
-control. These two files are that.
+The course asks for the documentation (A and B) as LaTeX files inside version
+control. `part-a.tex` and `part-b.tex` are those deliverables. An earlier standalone
+specification is kept here for reference.
 
 | File | What it is |
 |---|---|
 | `part-a.tex` | Deliverable A: proposal and requirement document. Two pages, IEEE two-column. |
 | `part-b.tex` | Deliverable B, sections III and IV only: development environment and requirement specifications. Two pages of body plus a one-page attachment — three pages in total. |
+| `project_specifications.tex` | Earlier standalone specification, kept for reference; not the current report. |
 | `figures/` | the eight figures from an earlier draft of B. **No document here includes them any more** — kept only because that is the sole copy of those drawings. |
 
 Both describe the same system, FSD-Home. A fixes the requirements (FR-1 to

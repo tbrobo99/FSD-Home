@@ -23,10 +23,10 @@ Thumbs.db
 
 # --- capacitor / android ---
 node_modules/
-android/.gradle/
-android/build/
-android/app/build/
-android/local.properties
-android/.idea/
+mobile/android/.gradle/
+mobile/android/build/
+mobile/android/app/build/
+mobile/android/local.properties
+mobile/android/.idea/
 *.apk
 *.aab
