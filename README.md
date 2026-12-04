@@ -14,7 +14,7 @@ control path cannot bypass the household's energy or safety rules.
 | Resource | Link |
 |---|---|
 | Live demo | [FSD-Home Hub](https://fsd-home-demo.duckdns.org/hub/#home) |
-| Report | [Phase 2 PDF](<docs/archive/phase2/Phase 2 Project_C&D.pdf>) · [latest LaTeX source](docs/project_specifications_final.tex) |
+| Report | [Phase 2 PDF](<docs/archive/phase2/Phase 2 Project_C&D.pdf>) · [latest LaTeX source](docs/tex/project_specifications_final.tex) |
 | Architecture | [Report figure, five layers](docs/figures/architecture-v4.png) |
 | Test plan | [TEST_PLAN.md](docs/TEST_PLAN.md) |
 | Evaluation | [Simulated-week results](docs/eval/week.md) |
@@ -152,8 +152,8 @@ FSD-Home/
 └── run.py     # Python server entry point
 ```
 
-Historical Phase 2 documents and superseded visual assets are retained under `docs/archive/` so
-the active documentation stays easy to scan without deleting project history.
+Historical Phase 2 documents and superseded visual assets are retained under `docs/archive/`;
+all LaTeX sources are grouped under `docs/tex/`, with Phase 2 sources in `docs/tex/phase2/`.
 
 ## Team
 

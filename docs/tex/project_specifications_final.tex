@@ -630,7 +630,7 @@ The architecture keeps three properties that the requirements depend on. First, 
 
 \begin{figure*}[!t]
 \centering
-\includegraphics[width=\textwidth]{figures/architecture-v4.png}
+\includegraphics[width=\textwidth]{../figures/architecture-v4.png}
 \caption{Implemented FSD-Home architecture. Inside the blue boundary: our code in five layers; outside: data sources, users, the optional language model and the appliances. Boxes are components (title, source files, responsibility); edges are labelled with what crosses them. Amber marks the safety path: whitelist, per-action approval, energy budget gate and the write-before-act audit gate. The panel below gives the data format on each lettered edge, with field names as in the code.}
 \label{fig:arch-impl}
 \end{figure*}
@@ -739,7 +739,7 @@ All use cases run on a laptop with \texttt{python run.py}. Screenshots were take
 
 \begin{figure}[!t]
 \centering
-\includegraphics[width=0.58\columnwidth]{figures/v5-uc1-mold.png}
+\includegraphics[width=0.58\columnwidth]{../figures/v5-uc1-mold.png}
 \caption{Use Case 1: MRI above 50 triggers Level~1 actions without asking.}
 \label{fig:uc1}
 \end{figure}
@@ -754,7 +754,7 @@ All use cases run on a laptop with \texttt{python run.py}. Screenshots were take
 
 \begin{figure}[!t]
 \centering
-\includegraphics[width=0.58\columnwidth]{figures/v5-uc2-ask.png}
+\includegraphics[width=0.58\columnwidth]{../figures/v5-uc2-ask.png}
 \caption{Use Case 2: the reason once, then one short question per Level~2 action.}
 \label{fig:uc2}
 \end{figure}
@@ -770,7 +770,7 @@ All use cases run on a laptop with \texttt{python run.py}. Screenshots were take
 
 \begin{figure}[!t]
 \centering
-\includegraphics[width=0.58\columnwidth]{figures/v5-uc3-after.png}
+\includegraphics[width=0.58\columnwidth]{../figures/v5-uc3-after.png}
 \caption{Use Case 3: after both answers the cooktop is on (watched by the interlock) and the dryer is off.}
 \label{fig:uc3}
 \end{figure}
@@ -785,7 +785,7 @@ All use cases run on a laptop with \texttt{python run.py}. Screenshots were take
 
 \begin{figure}[!t]
 \centering
-\includegraphics[width=0.58\columnwidth]{figures/v5-uc4-quiet.png}
+\includegraphics[width=0.58\columnwidth]{../figures/v5-uc4-quiet.png}
 \caption{Use Case 4: after a decline nothing changes; the kitchen score shows the quiet period.}
 \label{fig:uc4}
 \end{figure}
@@ -809,7 +809,7 @@ These paths are exercised by unit tests in \texttt{tests/test\_fr456.py}.
 
 \begin{figure}[!t]
 \centering
-\includegraphics[width=0.58\columnwidth]{figures/v5-uc6-activity.png}
+\includegraphics[width=0.58\columnwidth]{../figures/v5-uc6-activity.png}
 \caption{Use Case 6: the Activity tab is the append-only audit trail in plain language; here filtered to the questions and the answers.}
 \label{fig:uc6}
 \end{figure}
@@ -824,7 +824,7 @@ These paths are exercised by unit tests in \texttt{tests/test\_fr456.py}.
 
 \begin{figure}[!t]
 \centering
-\includegraphics[width=0.58\columnwidth]{figures/v5-uc7-heat.png}
+\includegraphics[width=0.58\columnwidth]{../figures/v5-uc7-heat.png}
 \caption{Use Case 7: a hot, humid bedroom is cooled gently without asking.}
 \label{fig:uc7}
 \end{figure}
@@ -840,7 +840,7 @@ These paths are exercised by unit tests in \texttt{tests/test\_fr456.py}.
 
 \begin{figure}[!t]
 \centering
-\includegraphics[width=0.58\columnwidth]{figures/v5-uc8-peak.png}
+\includegraphics[width=0.58\columnwidth]{../figures/v5-uc8-peak.png}
 \caption{Use Case 8: at the peak rate the house raised the AC setpoint and paused the wash on its own, inside the pre-authorised budget.}
 \label{fig:uc8}
 \end{figure}
@@ -855,7 +855,7 @@ These paths are exercised by unit tests in \texttt{tests/test\_fr456.py}.
 
 \begin{figure}[!t]
 \centering
-\includegraphics[width=0.58\columnwidth]{figures/v5-uc9-region.png}
+\includegraphics[width=0.58\columnwidth]{../figures/v5-uc9-region.png}
 \caption{Use Case 9: the region picker in \emph{Menu}, set to Germany.}
 \label{fig:uc9}
 \end{figure}
@@ -879,14 +879,14 @@ These paths are exercised by unit tests in \texttt{tests/test\_fr456.py}.
 
 \begin{figure}[!t]
 \centering
-\includegraphics[width=0.58\columnwidth]{figures/v5-uc11-savings.png}
+\includegraphics[width=0.58\columnwidth]{../figures/v5-uc11-savings.png}
 \caption{Use Case 11: the savings estimate on top of the Activity tab, computed only from executed actions.}
 \label{fig:uc11}
 \end{figure}
 
 \begin{figure}[!t]
 \centering
-\includegraphics[width=0.58\columnwidth]{figures/v5-uc11-savings-de.png}
+\includegraphics[width=0.58\columnwidth]{../figures/v5-uc11-savings-de.png}
 \caption{Use Case 11 for a household in Germany: euros, the German emission factor, and a note that moving a load earns nothing without a time-of-use rate.}
 \label{fig:uc11de}
 \end{figure}
@@ -911,14 +911,14 @@ These paths are exercised by unit tests in \texttt{tests/test\_fr456.py}.
 
 \begin{figure}[!t]
 \centering
-\includegraphics[width=0.58\columnwidth]{figures/v5-uc13-energy.png}
+\includegraphics[width=0.58\columnwidth]{../figures/v5-uc13-energy.png}
 \caption{Use Case 13: the Energy tab with the month's use above a deliberately tiny budget; the live load and the kW limit are shown next to it, in their own units.}
 \label{fig:uc13}
 \end{figure}
 
 \begin{figure}[!t]
 \centering
-\includegraphics[width=0.58\columnwidth]{figures/v5-uc13-ledger.png}
+\includegraphics[width=0.58\columnwidth]{../figures/v5-uc13-ledger.png}
 \caption{Use Case 13: the decision ledger at the bottom of the Energy tab. Each verdict (BLOCK, DELAY, ALLOW) keeps its device, time, reason and source.}
 \label{fig:uc13ledger}
 \end{figure}
@@ -934,7 +934,7 @@ These paths are exercised by unit tests in \texttt{tests/test\_fr456.py}.
 
 \begin{figure}[!t]
 \centering
-\includegraphics[width=0.58\columnwidth]{figures/v5-uc14-notnow.png}
+\includegraphics[width=0.58\columnwidth]{../figures/v5-uc14-notnow.png}
 \caption{Use Case 14: the dryer would push the house over the 3~kW limit, so it is booked instead of started.}
 \label{fig:uc14}
 \end{figure}
@@ -971,7 +971,7 @@ Average wait (min) & 0 & 104 & 142 & 142 \\
 
 \begin{figure}[!t]
 \centering
-\includegraphics[width=\columnwidth]{figures/v5-eval-week.png}
+\includegraphics[width=\columnwidth]{../figures/v5-eval-week.png}
 \caption{Use Case 15: whole-house load on the same day in the four runs. Peak shifting alone (second) piles the chores up at 22:00; the 3~kW limit (third) staggers them; Extreme saving (bottom) also runs the cooling warmer. The spike near 19:00 is cooking and cooling, which FSD may not move.}
 \label{fig:uc15}
 \end{figure}
