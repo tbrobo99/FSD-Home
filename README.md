@@ -5,14 +5,9 @@
 CSE406 Software Engineering · LG home appliance project · **Group G15: Connector**
 (Ha Yun Kim, Soo Young Song, Ruitan Sun, Tang Bin)
 
-FSD-Home (Full Self-Driving Home Orchestration) is a proactive smart-home agent. The household
-sets a monthly energy budget (kWh) and an optional maximum load (kW) once, and inside those
-limits the house manages its appliances on its own. It reads the sensors every second to catch
-mold, kitchen heat, heat stress and peak-load risks before they escalate: Level 1 actions run
-automatically with a plain-language note, Level 2 actions ask first, and every decision is
-written to an append-only audit trail. One decision gate (ALLOW, BLOCK or DELAY) sits in front
-of every path that can start an appliance, so no control path can bypass the household's
-limits. An opt-in Extreme saving mode saves harder and lets the AI advisor act on its own.
+FSD-Home is a proactive smart home system that watches for indoor risks such as mold, kitchen
+heat and heat stress, and keeps appliances within the user's energy budget and power limit,
+suggesting savings or applying them automatically depending on the chosen mode.
 
 ![tests](https://github.com/tbrobo99/FSD-Home/actions/workflows/tests.yml/badge.svg)
 
