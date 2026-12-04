@@ -161,7 +161,7 @@ Development Manager & Ha Yun Kim & System architecture design, LaTeX document fo
 \section{Specifications}
 
 \subsection{System Architecture Overview}
-Fig.~\ref{fig:arch} illustrates the decoupled FSD-Home pipeline, separating 1~Hz deterministic telemetry evaluation and safety whitelisting from asynchronous cloud LLM ranking, per-action Level 2 approval modals, and append-only audit logging.
+Fig.~\ref{fig:arch} illustrates the decoupled FSD-Home pipeline, separating 1~Hz deterministic telemetry evaluation and safety whitelisting from asynchronous cloud LLM ranking, per-action Level 2 approvals, and append-only audit logging.
 
 \begin{figure}[!t]
 \centering
@@ -245,7 +245,7 @@ L2 & \texttt{pause\_washer} & Pause wash at peak (PLI) \\
 
 \subsection{FR-4: Inclusive UI/UX and Interface Specification}
 \begin{itemize}
-    \item \textbf{Per-Action Level 2 Approval Modal:} Rendered dynamically via REST polling (\texttt{GET /api/approvals}). Each Level 2 action is presented with its own separate plain-language question and unique \texttt{approval\_id} so approving one action cannot authorize another.
+    \item \textbf{Per-Action Level 2 Approval Panel:} Pushed as a Server-Sent Event (\texttt{GET /api/events}) to a panel above the tab bar that leaves the app usable. Each Level 2 action is presented with its own separate plain-language question and unique \texttt{approval\_id} so approving one action cannot authorize another.
     \item \textbf{Visual \& Touch Targets:} Text contrast exceeds $4.5:1$, and primary touch targets are $\ge 48 \times 48\text{ px}$ with clearly labeled \texttt{[Confirm]} and \texttt{[Decline]} buttons.
     \item \textbf{Real-Time Visual Countdown:} Displays a visible 300-second countdown timer. Upon timeout, the request transitions to \texttt{expired} without altering appliance state.
     \item \textbf{Touch-First Multimodal Support:} Touch buttons serve as the primary consent method. Visible text and, in the earlier \texttt{/soft/} interface, spoken prompts (Web Speech API text-to-speech) act as supplementary aids --- the default hub has no voice yet; silence, ambiguous speech, or prompt playback alone never count as consent.
@@ -622,7 +622,7 @@ Algorithm~\ref{alg:control} defines the 1~Hz orchestration loop, per-action Leve
 
 \subsection{NFR-1 \& NFR-2: Latency Decoupling and Verification}
 \begin{itemize}
-    \item \textbf{Latency Budget (NFR-1):} Deterministic local sensor checks complete in $1.2\text{ ms}$ per 1~Hz tick (overall deterministic tick budget: $30\text{ ms}$). Cloud LLM reasoning runs within $2.0$--$3.0\text{ s}$ upon threshold breach, bounded by a 180-second cooldown ($\sim$40 calls/hour max). If model output is disabled, times out, or returns invalid JSON, deterministic rule defaults apply while keeping all Level 2 actions strictly approval-gated.
+    \item \textbf{Latency Budget (NFR-1):} Deterministic local sensor checks complete in $1.2\text{ ms}$ per 1~Hz tick (overall deterministic tick budget: $30\text{ ms}$). Cloud LLM reasoning runs within $2.0$--$3.0\text{ s}$ upon threshold breach, bounded by a 180-second cooldown ($\sim$40 calls/hour max). If model output is disabled, times out, or returns invalid JSON, deterministic rule defaults apply; Level 2 actions still need approval unless the budget pre-authorises them (FR-8).
     \item \textbf{Simulation Containment \& Verification (NFR-2):} All telemetry, calendar schedules, and appliance adapters execute locally via synthetic JSON/CSV streams and are verified through automated unit test suites and latency/accuracy benchmark scripts (\texttt{tests/}, \texttt{eval/}). \texttt{python -m eval.week} replays one model household for a week with and without the energy gate (Use Case~15).
     \item \textbf{Hosted Access and Notification (NFR-3):} With \texttt{DEMO\_PASSWORD} set, every control route requires a session cookie signed with HMAC-SHA256 and valid for 24~h (\texttt{app/auth.py}); a local run has no password. Notifications use Server-Sent Events from the standard library (\texttt{app/events.py}): no push service and no credentials, so they arrive while a page is open.
 \end{itemize}
@@ -700,7 +700,7 @@ It also reports the whole-house load (\texttt{total\_load\_w}) and the time-of-u
 
 \subsection{Proactive Engine (\texttt{app/proactive.py})}
 \textbf{Purpose.} Run Algorithm~\ref{alg:control}.
-\textbf{Functionality.} \texttt{ProactiveEngine.tick()} takes a snapshot, evaluates both risks, writes one \texttt{risk.triggered} row when a risk crosses its threshold, and calls \texttt{\_intervene()} for every risk that is neither in its cooldown nor already waiting for an answer. \texttt{\_intervene()} asks the LLM Client to rank the Level~1 candidates (\texttt{\_decide()}), revalidates and executes them through the Audit Gate, and creates one approval per Level~2 candidate. \texttt{confirm()} revalidates the approved action against a fresh snapshot: the approval must still be valid, the risk must still be active, and the device must still be in the state the question described. \texttt{preheat\_cooktop} is the exception: it prepares a meal rather than relieving the overload, so it is checked against the meal (someone at home, cooking still scheduled within 30 minutes, cooktop still off). On every tick \texttt{\_cooktop\_guard()} switches a preheated cooktop off when no cooking starts within 5 minutes of the scheduled time or after 30 minutes of continuous running, and \texttt{\_dryer\_followup()} sends one restart reminder after a confirmed dryer stop once the overload clears. \texttt{state()} exposes live scores, pending approvals, quiet periods, heat load and the interlock timers to the UI.
+\textbf{Functionality.} \texttt{ProactiveEngine.tick()} takes a snapshot, evaluates both risks, writes one \texttt{risk.triggered} row when a risk crosses its threshold, and calls \texttt{\_intervene()} for every risk that is neither in its cooldown nor already waiting for an answer. \texttt{\_intervene()} asks the LLM Client to rank the Level~1 candidates (\texttt{\_decide()}), revalidates and executes them through the Audit Gate, and creates one approval per Level~2 candidate (energy-risk candidates are pre-authorised by the budget and run directly). \texttt{confirm()} revalidates the approved action against a fresh snapshot: the approval must still be valid, the risk must still be active, and the device must still be in the state the question described. \texttt{preheat\_cooktop} is the exception: it prepares a meal rather than relieving the overload, so it is checked against the meal (someone at home, cooking still scheduled within 30 minutes, cooktop still off). On every tick \texttt{\_cooktop\_guard()} switches a preheated cooktop off when no cooking starts within 5 minutes of the scheduled time or after 30 minutes of continuous running, and \texttt{\_dryer\_followup()} sends one restart reminder after a confirmed dryer stop once the overload clears. \texttt{state()} exposes live scores, pending approvals, quiet periods, heat load and the interlock timers to the UI.
 Every action it runs on its own first passes \texttt{budget.gate()}; a DELAY becomes a booked job and a message (``It is scheduled for 22:00. Your budget has not been spent yet.''), and \texttt{\_trace\_decision()} stores the prompt, input and output of each model decision.
 \textbf{Why.} Keeping the timer, the risk check and the safety gates in deterministic code means a slow, unavailable or wrong model can delay a Level~1 choice but can never execute a Level~2 action.
 
@@ -734,7 +734,7 @@ Every action it runs on its own first passes \texttt{budget.gate()}; a DELAY bec
 
 \subsection{HTTP Server and Web UI (\texttt{app/server.py}, \texttt{app/web/})}
 \textbf{Purpose.} Give the household one accessible screen (FR-4).
-\textbf{Functionality.} \texttt{Handler} serves the static interface and a small REST API: \texttt{GET /api/proactive}, \texttt{/api/approvals}, \texttt{/api/audit}, \texttt{/api/savings}, \texttt{/api/regions}, \texttt{/api/snapshot}; \texttt{POST /api/approvals/<id>/confirm} and \texttt{/decline} (the only route into Level~2 execution), \texttt{/api/control}, \texttt{/api/chat} and \texttt{/api/scenario} for demonstrations; \texttt{GET/POST /api/budget} for the energy budget and kW limit, \texttt{GET /api/events} for live alerts, and \texttt{/login} when a password is set. All interfaces are vanilla HTML, CSS and JavaScript with no build step, each designed first in Figma. The default, served at \texttt{/} (\texttt{app/web/hub/}), follows the device-card layout of current smart-home apps: a warm grey canvas, white rounded cards, room chips and round power buttons. It has five tabs: \emph{Home} (the house status with the four risk scores and any quiet period, \emph{Just now} for the actions of the last 15 minutes, a room map whose pins show which appliances are on, favourite devices, and this month's energy against the budget), \emph{Devices} (two-column device cards filtered by room), \emph{Energy} (the month's kWh and cost with an editable monthly budget, the kW limit with the live load, booked starts, the week's savings and the latest gate decisions with their source), \emph{Activity} (the savings estimate and the audit trail in plain language) and \emph{Menu} (talking to the house, country / region, and the demonstration situations). A power button sends the same command a user could say, so a start meets the energy gate and may be booked for later. The earlier Figma interface remains at \texttt{/soft/} for its six interface languages. Level~2 questions appear by themselves in a panel docked above the tab bar: the reason once, then one card per action with its own Yes~/~No and a shared countdown. The panel takes at most about half the screen and scrolls, with no dimmed backdrop, so the rest of the app stays usable while a question waits. In the earlier \texttt{/soft/} interface a language picker (Korean, English, German, French, Spanish, Italian) switches the whole interface, speech recognition and read-aloud, with Korean as its default; the default hub is in English and has no voice input or read-aloud yet. A \emph{Country / region} setting (Korea; the United States on average or one of six states; the United Kingdom, Germany, France, Spain, Italy) sets the language together with the currency, electricity prices and emission factor of the savings report. Both are native selects, so a phone shows its own large picker. Text and signal colours meet WCAG~2.2 AA contrast ($\geq 4.5{:}1$), controls show a visible keyboard focus, touch targets are 44--56~px, and the status line, banner and notifications are ARIA live regions \cite{wcag2023}.
+\textbf{Functionality.} \texttt{Handler} serves the static interface and a small REST API: \texttt{GET /api/proactive}, \texttt{/api/approvals}, \texttt{/api/audit}, \texttt{/api/savings}, \texttt{/api/regions}, \texttt{/api/snapshot}; \texttt{POST /api/approvals/<id>/confirm} and \texttt{/decline} (the only route into Level~2 execution besides budget-pre-authorised energy actions), \texttt{/api/control}, \texttt{/api/chat} and \texttt{/api/scenario} for demonstrations; \texttt{GET/POST /api/budget} for the energy budget and kW limit, \texttt{GET /api/events} for live alerts, and \texttt{/login} when a password is set. All interfaces are vanilla HTML, CSS and JavaScript with no build step, each designed first in Figma. The default, served at \texttt{/} (\texttt{app/web/hub/}), follows the device-card layout of current smart-home apps: a warm grey canvas, white rounded cards, room chips and round power buttons. It has five tabs: \emph{Home} (the house status with the four risk scores and any quiet period, \emph{Just now} for the actions of the last 15 minutes, a room map whose pins show which appliances are on, favourite devices, and this month's energy against the budget), \emph{Devices} (two-column device cards filtered by room), \emph{Energy} (the month's kWh and cost with an editable monthly budget, the kW limit with the live load, booked starts, the week's savings and the latest gate decisions with their source), \emph{Activity} (the savings estimate and the audit trail in plain language) and \emph{Menu} (talking to the house, country / region, and the demonstration situations). A power button sends the same command a user could say, so a start meets the energy gate and may be booked for later. The earlier Figma interface remains at \texttt{/soft/} for its six interface languages. Level~2 questions appear by themselves in a panel docked above the tab bar: the reason once, then one card per action with its own Yes~/~No and a shared countdown. The panel takes at most about half the screen and scrolls, with no dimmed backdrop, so the rest of the app stays usable while a question waits. In the earlier \texttt{/soft/} interface a language picker (Korean, English, German, French, Spanish, Italian) switches the whole interface, speech recognition and read-aloud, with Korean as its default; the default hub is in English and has no voice input or read-aloud yet. A \emph{Country / region} setting (Korea; the United States on average or one of six states; the United Kingdom, Germany, France, Spain, Italy) sets the language together with the currency, electricity prices and emission factor of the savings report. Both are native selects, so a phone shows its own large picker. Text and signal colours meet WCAG~2.2 AA contrast ($\geq 4.5{:}1$), controls show a visible keyboard focus, touch targets are 44--56~px, and the status line, banner and notifications are ARIA live regions \cite{wcag2023}.
 
 \subsection{Conversational Agent (\texttt{app/agent.py} and related)}
 \textbf{Purpose.} Keep the Phase~1 voice and text assistant working on the same safety path.
@@ -759,7 +759,7 @@ All use cases run on a laptop with \texttt{python run.py}. Screenshots were take
 
 \begin{figure}[!htbp]
 \centering
-\includegraphics[width=0.48\columnwidth]{../figures/v5-uc1-mold.png}
+\includegraphics[width=0.45\columnwidth]{../figures/v5-uc1-mold.png}
 \caption{Use Case 1: MRI above 50 triggers Level~1 actions without asking.}
 \label{fig:uc1}
 \end{figure}
@@ -774,7 +774,7 @@ All use cases run on a laptop with \texttt{python run.py}. Screenshots were take
 
 \begin{figure}[!htbp]
 \centering
-\includegraphics[width=0.48\columnwidth]{../figures/v5-uc2-ask.png}
+\includegraphics[width=0.45\columnwidth]{../figures/v5-uc2-ask.png}
 \caption{Use Case 2: the reason once, then one short question per Level~2 action.}
 \label{fig:uc2}
 \end{figure}
@@ -790,7 +790,7 @@ All use cases run on a laptop with \texttt{python run.py}. Screenshots were take
 
 \begin{figure}[!htbp]
 \centering
-\includegraphics[width=0.48\columnwidth]{../figures/v5-uc3-after.png}
+\includegraphics[width=0.45\columnwidth]{../figures/v5-uc3-after.png}
 \caption{Use Case 3: after both answers the dryer is off and the cooktop preheats (watched by the interlock); \emph{Just now} shows who decided each action.}
 \label{fig:uc3}
 \end{figure}
@@ -805,7 +805,7 @@ All use cases run on a laptop with \texttt{python run.py}. Screenshots were take
 
 \begin{figure}[!htbp]
 \centering
-\includegraphics[width=0.48\columnwidth]{../figures/v5-uc4-quiet.png}
+\includegraphics[width=0.45\columnwidth]{../figures/v5-uc4-quiet.png}
 \caption{Use Case 4: after a decline nothing changes; the kitchen score shows the quiet period.}
 \label{fig:uc4}
 \end{figure}
@@ -829,7 +829,7 @@ These paths are exercised by unit tests in \texttt{tests/test\_fr456.py}.
 
 \begin{figure}[!htbp]
 \centering
-\includegraphics[width=0.48\columnwidth]{../figures/v5-uc6-activity.png}
+\includegraphics[width=0.45\columnwidth]{../figures/v5-uc6-activity.png}
 \caption{Use Case 6: the Activity tab is the append-only audit trail in plain language; here filtered to the questions and the answers.}
 \label{fig:uc6}
 \end{figure}
@@ -844,7 +844,7 @@ These paths are exercised by unit tests in \texttt{tests/test\_fr456.py}.
 
 \begin{figure}[!htbp]
 \centering
-\includegraphics[width=0.48\columnwidth]{../figures/v5-uc7-heat.png}
+\includegraphics[width=0.45\columnwidth]{../figures/v5-uc7-heat.png}
 \caption{Use Case 7: a hot, humid bedroom is cooled gently without asking.}
 \label{fig:uc7}
 \end{figure}
@@ -860,7 +860,7 @@ These paths are exercised by unit tests in \texttt{tests/test\_fr456.py}.
 
 \begin{figure}[!htbp]
 \centering
-\includegraphics[width=0.48\columnwidth]{../figures/v5-uc8-peak.png}
+\includegraphics[width=0.45\columnwidth]{../figures/v5-uc8-peak.png}
 \caption{Use Case 8: at the peak rate the house paused the wash and raised an AC setpoint on its own, inside the pre-authorised budget; the advisor offers further saving ideas that wait for a Yes.}
 \label{fig:uc8}
 \end{figure}
@@ -875,7 +875,7 @@ These paths are exercised by unit tests in \texttt{tests/test\_fr456.py}.
 
 \begin{figure}[!htbp]
 \centering
-\includegraphics[width=0.48\columnwidth]{../figures/v5-uc9-region.png}
+\includegraphics[width=0.45\columnwidth]{../figures/v5-uc9-region.png}
 \caption{Use Case 9: the region picker in \emph{Menu}, set to Germany.}
 \label{fig:uc9}
 \end{figure}
@@ -899,8 +899,8 @@ These paths are exercised by unit tests in \texttt{tests/test\_fr456.py}.
 
 \begin{figure}[!htbp]
 \centering
-\includegraphics[width=0.48\columnwidth]{../figures/v5-uc11-savings.png}\hfill
-\includegraphics[width=0.48\columnwidth]{../figures/v5-uc11-savings-de.png}
+\includegraphics[width=0.45\columnwidth]{../figures/v5-uc11-savings.png}\hfill
+\includegraphics[width=0.45\columnwidth]{../figures/v5-uc11-savings-de.png}
 \caption{Use Case 11 (left): the savings estimate on top of the Activity tab, computed only from executed actions.}
 \label{fig:uc11}
 \caption{Use Case 11 for a household in Germany (right): euros, the German emission factor, and a note that moving a load earns nothing without a time-of-use rate.}
@@ -927,8 +927,8 @@ These paths are exercised by unit tests in \texttt{tests/test\_fr456.py}.
 
 \begin{figure}[!htbp]
 \centering
-\includegraphics[width=0.48\columnwidth]{../figures/v5-uc13-energy.png}\hfill
-\includegraphics[width=0.48\columnwidth]{../figures/v5-uc13-ledger.png}
+\includegraphics[width=0.45\columnwidth]{../figures/v5-uc13-energy.png}\hfill
+\includegraphics[width=0.45\columnwidth]{../figures/v5-uc13-ledger.png}
 \caption{Use Case 13 (left): the Energy tab with the month's use above a deliberately tiny budget; the max power limit and Extreme saving have their own cards below.}
 \label{fig:uc13}
 \caption{Use Case 13 (right): the decision ledger at the bottom of the Energy tab. Each entry (BLOCK, DELAY, ALLOW, DECIDED, ADVICE) keeps its device, time, source and reason.}
@@ -947,8 +947,8 @@ These paths are exercised by unit tests in \texttt{tests/test\_fr456.py}.
 
 \begin{figure}[!htbp]
 \centering
-\includegraphics[width=0.48\columnwidth]{../figures/v5-uc14-notnow.png}\hfill
-\includegraphics[width=0.48\columnwidth]{../figures/v5-uc14-makeroom.png}
+\includegraphics[width=0.45\columnwidth]{../figures/v5-uc14-notnow.png}\hfill
+\includegraphics[width=0.45\columnwidth]{../figures/v5-uc14-makeroom.png}
 \caption{Use Case 14 (left): nothing running can give way, so the dryer that would push the house over the 4~kW limit is booked instead of started. A kitchen question about the hot oven waits in its panel below.}
 \label{fig:uc14}
 \caption{Use Case 14 (right), with loads that can give way: the load planner eases two air conditioners, switches off the dehumidifier and pauses the styler, then starts the dryer under the 3~kW limit.}
@@ -1014,8 +1014,8 @@ Average wait (min) & 0 & 104 & 142 & 142 \\
 
 \begin{figure}[!htbp]
 \centering
-\includegraphics[width=0.48\columnwidth]{../figures/v5-uc17-extreme.png}\hfill
-\includegraphics[width=0.48\columnwidth]{../figures/v5-uc17-peaklimit.png}
+\includegraphics[width=0.45\columnwidth]{../figures/v5-uc17-extreme.png}\hfill
+\includegraphics[width=0.45\columnwidth]{../figures/v5-uc17-peaklimit.png}
 \caption{Use Case 17 (left): the Extreme saving card in the Energy tab lists its four rules, today's share of the budget and what is never touched.}
 \label{fig:uc17}
 \caption{Use Case 17 (right): at the peak, the dryer would take the house to 2.9~kW, over the 2.1~kW peak limit (70\% of 3~kW), so it is booked instead of started.}
@@ -1024,7 +1024,7 @@ Average wait (min) & 0 & 104 & 142 & 142 \\
 
 \begin{figure}[!htbp]
 \centering
-\includegraphics[width=0.48\columnwidth]{../figures/v5-uc17-dailyshare.png}
+\includegraphics[width=0.45\columnwidth]{../figures/v5-uc17-dailyshare.png}
 \caption{Use Case 17: with today's share of the budget used, a chore waits for tomorrow even though the month's budget is not spent.}
 \label{fig:uc17daily}
 \end{figure}
@@ -1040,8 +1040,8 @@ Average wait (min) & 0 & 104 & 142 & 142 \\
 
 \begin{figure}[!htbp]
 \centering
-\includegraphics[width=0.48\columnwidth]{../figures/v5-uc18-ask.png}\hfill
-\includegraphics[width=0.48\columnwidth]{../figures/v5-uc18-act.png}
+\includegraphics[width=0.45\columnwidth]{../figures/v5-uc18-ask.png}\hfill
+\includegraphics[width=0.45\columnwidth]{../figures/v5-uc18-act.png}
 \caption{Use Case 18 (left), Strict Mode: the AI's saving idea waits for \emph{Yes}; nothing changes before it.}
 \label{fig:uc18ask}
 \caption{Use Case 18 (right), Extreme saving: the house carried out the AI's idea itself and reports it under \emph{Just now}, next to the Extreme saving peak actions.}
@@ -1054,7 +1054,7 @@ Average wait (min) & 0 & 104 & 142 & 142 \\
 Not required for this milestone. The repository README lists the commands: Python~3.10 or later, \texttt{python run.py}, then open \texttt{http://127.0.0.1:8848}.
 
 \section{Discussion}
-The hardest part of this phase was not a single algorithm but keeping four people's work consistent while the specification, the code and the design changed at the same time. Twice, two members implemented the same requirement in parallel --- per-action approvals and the append-only audit trail were written once on a feature branch and once on the main branch --- and the result was a merge conflict that could not be resolved line by line. We resolved it by keeping one implementation and porting only what the other one did better, and learned to announce who owns a requirement before starting it. A second lesson came from running the system rather than only testing it: the specification required every confirmed action to be revalidated against an active risk, which looked correct on paper, yet in the demonstration it refused every cooktop preheat, because stopping the dryer had already cleared the kitchen overload. Preheating prepares a meal rather than relieving the overload, so we changed the specification to revalidate it against the meal instead. The interface went through three versions: a long scrolling dashboard, a ``cute'' version the team found too childish, and the current soft, phone-height design in English, each reviewed in Figma before it was coded. Designing in Figma first, with a clickable Korean and English prototype, made these discussions faster than arguing over code. Communication across Korean- and English-speaking members was itself a reason to build the language switch. Things to improve: server-generated messages are still English only; the risk indices are hand-tuned rather than calibrated on real appliance data; and the system has not yet been tested with real households or on real LG ThinQ devices, which is the most important next step.
+The hardest part of this phase was not a single algorithm but keeping four people's work consistent while the specification, the code and the design changed at the same time. Twice, two members implemented the same requirement in parallel --- per-action approvals and the append-only audit trail --- and the merge conflict could not be resolved line by line; we kept one implementation, ported what the other did better, and learned to announce who owns a requirement before starting it. Running the system taught us more than testing it: the specification required every confirmed action to be revalidated against an active risk, yet in the demonstration this refused every cooktop preheat, because stopping the dryer had already cleared the kitchen overload. Preheating prepares a meal rather than relieving the overload, so we now revalidate it against the meal. The interface went through three versions --- a long scrolling dashboard, a ``cute'' version the team found too childish, and the current soft, phone-height design in English --- each reviewed in Figma before it was coded, which made design discussions faster than arguing over code. Communication across Korean- and English-speaking members was itself a reason to build the language switch. Things to improve: server-generated messages are still English only; the risk indices are hand-tuned rather than calibrated on real appliance data; and the system has not yet been tested with real households or on real LG ThinQ devices, which is the most important next step.
 
 \balance
 \begin{thebibliography}{00}
