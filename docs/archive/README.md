@@ -1,7 +1,7 @@
 # Archived presentation assets
 
 These files are retained for traceability but are not used by the current README or the latest
-report source (`docs/tex/project_specifications_final.tex`). They were moved here only after checking
+report source (`docs/tex/project_final.tex`). They were moved here only after checking
 repository text references.
 
 - `screenshots-v3/` — screenshots from the v3 interface.

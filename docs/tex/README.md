@@ -3,11 +3,11 @@
 The course asks for the documentation (A and B) as LaTeX files inside version
 control. `part-a.tex` and `part-b.tex` are those deliverables. An earlier standalone
 specification is kept here for reference. The current report source is
-`project_specifications_final.tex`; its images are in `../figures/`.
+`project_final.tex`; its images are in `../figures/`.
 
 | File | What it is |
 |---|---|
-| `project_specifications_final.tex` | Current report source. |
+| `project_final.tex` | Current report source. |
 | `part-a.tex` | Deliverable A: proposal and requirement document. Two pages, IEEE two-column. |
 | `part-b.tex` | Deliverable B, sections III and IV only: development environment and requirement specifications. Two pages of body plus a one-page attachment — three pages in total. |
 | `project_specifications.tex` | Earlier standalone specification, kept for reference; not the current report. |
@@ -39,7 +39,7 @@ and is the source.
 
 ```
 cd docs/tex
-tectonic -X compile -o tex-build project_specifications_final.tex
+tectonic -X compile -o tex-build project_final.tex
 tectonic -X compile -o tex-build part-a.tex
 tectonic -X compile -o tex-build part-b.tex
 ```

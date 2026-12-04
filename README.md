@@ -1,11 +1,18 @@
 # FSD-Home
 
-**Full Self-Driving Home Orchestration for Energy Saving**
+**A Smart Home Agent Built for Energy Saving**
 
-FSD-Home is an autonomous smart-home agent that monitors simulated household conditions,
-controls appliances, and manages energy use within a monthly budget. A shared decision gate is
-used by the proactive loop, chat commands, scheduled tasks, and the REST API, so changing the
-control path cannot bypass the household's energy or safety rules.
+CSE406 Software Engineering · LG home appliance project · **Group G15: Connector**
+(Ha Yun Kim, Soo Young Song, Ruitan Sun, Tang Bin)
+
+FSD-Home (Full Self-Driving Home Orchestration) is a proactive smart-home agent. The household
+sets a monthly energy budget (kWh) and an optional maximum load (kW) once, and inside those
+limits the house manages its appliances on its own. It reads the sensors every second to catch
+mold, kitchen heat, heat stress and peak-load risks before they escalate: Level 1 actions run
+automatically with a plain-language note, Level 2 actions ask first, and every decision is
+written to an append-only audit trail. One decision gate (ALLOW, BLOCK or DELAY) sits in front
+of every path that can start an appliance, so no control path can bypass the household's
+limits. An opt-in Extreme saving mode saves harder and lets the AI advisor act on its own.
 
 ![tests](https://github.com/tbrobo99/FSD-Home/actions/workflows/tests.yml/badge.svg)
 
@@ -14,12 +21,13 @@ control path cannot bypass the household's energy or safety rules.
 | Resource | Link |
 |---|---|
 | Live demo | [FSD-Home Hub](https://fsd-home-demo.duckdns.org/hub/#home) |
-| Final paper | [FSD-Home paper (PDF)](docs/final/FSD-Home_paper.pdf) · [LaTeX source](docs/tex/project_specifications_final.tex) · [Phase 2 PDF](<docs/archive/phase2/Phase 2 Project_C&D.pdf>) |
+| Final paper | [FSD-Home paper (PDF)](docs/final/FSD-Home_paper.pdf) · [LaTeX source](docs/tex/project_final.tex) |
 | Presentation | [FSD-Home_presentation.pptx](docs/final/FSD-Home_presentation.pptx) (demo video embedded) |
 | Demo video | [FSD-Home_demo.mp4](docs/final/FSD-Home_demo.mp4) (3 min) |
-| Architecture | [Report figure](docs/figures/architecture-v5.png) |
+| Architecture | [System architecture (paper figure)](docs/figures/architecture-v5.png) |
 | Test plan | [TEST_PLAN.md](docs/TEST_PLAN.md) |
 | Evaluation | [Simulated-week results](docs/eval/week.md) |
+| Earlier milestone | [Phase 2 report (C & D)](<docs/archive/phase2/Phase 2 Project_C&D.pdf>) |
 | Documentation | [Documentation index](docs/README.md) |
 
 ## Overview
@@ -59,8 +67,8 @@ is available behind a dry-run-first adapter.
 
 ![FSD-Home system architecture](docs/figures/architecture-v5.png)
 
-Modules are grouped by the functional requirement each one implements; the report's five-layer
-view is [`architecture-v4.png`](docs/figures/architecture-v4.png). Sensor and device state remain
+Modules are grouped by the functional requirement each one implements; this is the same figure
+as in the final paper. Sensor and device state remain
 on the deterministic path. The optional model is called only when a decision needs ranking or
 explanation; it does not own timing, approval, or device safety.
 
@@ -159,10 +167,12 @@ all LaTeX sources, including Phase 2, are grouped under `docs/tex/`.
 
 ## Team
 
+Group G15: Connector
+
 | Name | Organization |
 |---|---|
 | Ha Yun Kim | Department of Information Systems, Hanyang University |
-| SooYoung Song | Department of Information Systems, Hanyang University |
+| Soo Young Song | Department of Information Systems, Hanyang University |
 | Ruitan Sun | Department of Information Systems, Hanyang University |
 | Tang Bin | Department of Information Systems, Hanyang University |
 
