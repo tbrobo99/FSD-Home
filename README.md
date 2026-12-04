@@ -148,6 +148,7 @@ FSD-Home/
 ├── eval/      # reproducible evaluation runners and dataset
 ├── tests/     # unit and regression tests
 ├── tools/     # icon generation and optional ThinQ inspection
+├── mobile/    # optional Android packaging; not used by the hosted demo
 └── run.py     # Python server entry point
 ```
 

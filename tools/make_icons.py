@@ -10,9 +10,9 @@ headlessly, so nothing opens on screen. Set BROWSER to override the lookup:
 
 Outputs:
     app/web/icon-192.png, icon-512.png        PWA icons
-    android/.../mipmap-*/ic_launcher.png      legacy launcher icon
-    android/.../mipmap-*/ic_launcher_round.png
-    android/.../mipmap-*/ic_launcher_foreground.png   adaptive foreground
+    mobile/android/.../mipmap-*/ic_launcher.png      legacy launcher icon
+    mobile/android/.../mipmap-*/ic_launcher_round.png
+    mobile/android/.../mipmap-*/ic_launcher_foreground.png   adaptive foreground
 
 The Android half is skipped when the Capacitor project has not been added yet.
 """
@@ -28,7 +28,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 TOOLS = ROOT / "tools"
 WEB = ROOT / "app" / "web"
-RES = ROOT / "android" / "app" / "src" / "main" / "res"
+RES = ROOT / "mobile" / "android" / "app" / "src" / "main" / "res"
 
 CANDIDATES = [
     r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
@@ -124,7 +124,7 @@ def main() -> None:
     render(browser, square, 512, 512, WEB / "icon-512.png", transparent=False)
 
     if not RES.exists():
-        print("android/ not present, skipping launcher icons")
+        print("mobile/android/ not present, skipping launcher icons")
         return
 
     print("Android launcher icons")

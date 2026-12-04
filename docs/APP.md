@@ -136,37 +136,38 @@ and no build step.
 There is no authentication. Anyone who can reach the port can control the
 appliances, so only run `--lan` on a network you trust.
 
-## Packaging as an Android APK
+## Optional Android packaging (not used by the hosted demo)
 
 Capacitor wraps the same files in a WebView. This is optional — the PWA already
 installs to the home screen — but it gives you a real APK to hand in, and it lets
 the app talk to a fixed address without typing a URL.
 
-The native project is already generated and committed under `android/`
+The native project is kept under `mobile/android/`
 (Capacitor 8, Gradle 8.14, `com.example.homeagent`). `node_modules/` is not.
 
 ```bash
-npm install                 # Capacitor CLI + runtime
-npx cap sync android        # copies app/web into the native project
+cd mobile
+npm ci                      # Capacitor CLI + runtime
+npx cap sync android        # copies ../app/web into the native project
 npx cap open android        # opens Android Studio: Run, or Build > Build APK
 ```
 
 Or from the command line, with an Android SDK installed and `ANDROID_HOME` set:
 
 ```bash
-cd android && ./gradlew assembleDebug
-# android/app/build/outputs/apk/debug/app-debug.apk
+cd mobile/android && ./gradlew assembleDebug
+# mobile/android/app/build/outputs/apk/debug/app-debug.apk
 ```
 
 ### Point it at your agent
 
-`capacitor.config.json` decides where the WebView loads from:
+`mobile/capacitor.config.json` decides where the WebView loads from:
 
 ```json
 {
   "appId": "com.example.homeagent",
   "appName": "Home Agent",
-  "webDir": "app/web",
+  "webDir": "../app/web",
   "server": {
     "url": "http://192.168.1.1:8848",
     "cleartext": true
@@ -175,7 +176,7 @@ cd android && ./gradlew assembleDebug
 ```
 
 Change that `url` to the machine running the agent — the router itself if you run
-it there — then `npx cap sync android` again. `server.url` makes the app a thin
+it there — then run `npx cap sync android` again from `mobile/`. `server.url` makes the app a thin
 client, so the phone always sees live state and the scheduler keeps running when
 the phone is asleep. If you would rather ship the shell inside the APK, drop
 `server.url` and store the host in `localStorage` with a settings field instead.
@@ -185,7 +186,7 @@ The host is plain HTTP, so the manifest already carries
 request.
 
 **Not verified here:** the APK build itself. This machine has no Android SDK, so
-the steps above were generated and synced but never compiled. The `android/`
+the steps above were generated and synced but never compiled. The `mobile/android/`
 project is stock Capacitor — the only hand edits are the cleartext flag, the app
 name, and the icons.
 

@@ -15,6 +15,7 @@ not infer a final submission from a filename or modification date.
 | Report architecture source | [`figures/src/architecture-v4.html`](figures/src/architecture-v4.html) | Source for regenerating the report diagram |
 | Demo | [Hosted Hub](https://fsd-home-demo.duckdns.org/hub/#home) and [`../README.md#fsd-demo-scenarios`](../README.md#fsd-demo-scenarios) | Verify the hosted endpoint immediately before presenting |
 | Core code | [`../app/`](../app/) | Server, agent, policy, budget, audit, UI, and device adapters |
+| Configuration example | [`config.example.json`](config.example.json) | Example only; the private runtime `config.json` stays at the project root |
 | Run and deployment | [`../README.md#links`](../README.md#links), [`DEPLOY.md`](DEPLOY.md), [`APP.md`](APP.md) | Run locally is one row in the README Links table; deployment and app notes are optional |
 | Tests | [`../README.md#verification`](../README.md#verification), [`TEST_PLAN.md`](TEST_PLAN.md), [`../tests/`](../tests/) | Unit suite, evaluation, and historical test plan |
 | Evaluation | [`eval/week.md`](eval/week.md), [`eval/week.svg`](eval/week.svg), [`eval/week.json`](eval/week.json) | Reproducible simulated-week outputs |
@@ -30,6 +31,7 @@ not infer a final submission from a filename or modification date.
 
 ## Reference and historical material
 
+- Optional Android packaging is grouped under [`../mobile/`](../mobile/); the hosted demo does not use it.
 - [`archive/phase2/SPECIFICATION.md`](archive/phase2/SPECIFICATION.md) and
   [`archive/phase2/DECISION-ENGINE-SPEC.md`](archive/phase2/DECISION-ENGINE-SPEC.md)
   describe the Phase 2 specification and decision subsystem.
