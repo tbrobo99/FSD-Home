@@ -35,9 +35,9 @@ not infer a final submission from a filename or modification date.
 - [`archive/phase2/SPECIFICATION.md`](archive/phase2/SPECIFICATION.md) and
   [`archive/phase2/DECISION-ENGINE-SPEC.md`](archive/phase2/DECISION-ENGINE-SPEC.md)
   describe the Phase 2 specification and decision subsystem.
-- [`tex/phase2/part-a.tex`](tex/phase2/part-a.tex) and
-  [`tex/phase2/part-b.tex`](tex/phase2/part-b.tex) are earlier report sources.
-- [`tex/phase2/project_specifications.tex`](tex/phase2/project_specifications.tex) is an earlier specification source.
+- [`tex/part-a.tex`](tex/part-a.tex) and
+  [`tex/part-b.tex`](tex/part-b.tex) are earlier report sources.
+- [`tex/project_specifications.tex`](tex/project_specifications.tex) is an earlier specification source.
 - [`archive/phase2/DEMO.md`](archive/phase2/DEMO.md) is an older three-minute script for an earlier UI and scheduler-focused
   demo. Keep it for history; use the current README scenarios for the December presentation.
 - Current `v5-` screenshots remain under [`figures/`](figures/) because the latest report source

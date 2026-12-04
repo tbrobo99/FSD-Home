@@ -153,7 +153,7 @@ FSD-Home/
 ```
 
 Historical Phase 2 documents and superseded visual assets are retained under `docs/archive/`;
-all LaTeX sources are grouped under `docs/tex/`, with Phase 2 sources in `docs/tex/phase2/`.
+all LaTeX sources, including Phase 2, are grouped under `docs/tex/`.
 
 ## Team
 

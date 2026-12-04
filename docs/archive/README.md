@@ -9,6 +9,6 @@ repository text references.
 - `team-slides/` — earlier generated team-slide images; the authoritative member list remains in
   the root README.
 - `phase2/` — Phase 2 report and specifications, the old demo script, and visual assets that are
-  not used by the latest report source. Earlier LaTeX sources are under `docs/tex/phase2/`.
+  not used by the latest report source. Earlier LaTeX sources are under `docs/tex/`.
 
 Current report screenshots remain in `docs/figures/` with the `v5-` prefix.
