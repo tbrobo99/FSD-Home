@@ -24,7 +24,7 @@ not infer a final submission from a filename or modification date.
 
 | Material | Status |
 |---|---|
-| Latest report source | [`tex/project_specifications_final.tex`](tex/project_specifications_final.tex) is present and referenced by the README |
+| Latest report source | [`tex/project_final.tex`](tex/project_final.tex) is present and referenced by the README |
 | Latest compiled report PDF | **Missing from the repository**; do not substitute the Phase 2 PDF without team confirmation |
 | Presentation slide deck | **Missing from the repository**; no `.ppt`, `.pptx`, or final slide PDF is tracked |
 | Phase 2 report | [`archive/phase2/Phase 2 Project_C&D.pdf`](<archive/phase2/Phase 2 Project_C&D.pdf>) is retained and explicitly labelled as Phase 2 |

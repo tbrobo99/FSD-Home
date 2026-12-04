@@ -14,7 +14,7 @@ control path cannot bypass the household's energy or safety rules.
 | Resource | Link |
 |---|---|
 | Live demo | [FSD-Home Hub](https://fsd-home-demo.duckdns.org/hub/#home) |
-| Final paper | [FSD-Home paper (PDF)](docs/final/FSD-Home_paper.pdf) · [LaTeX source](docs/tex/project_specifications_final.tex) · [Phase 2 PDF](<docs/archive/phase2/Phase 2 Project_C&D.pdf>) |
+| Final paper | [FSD-Home paper (PDF)](docs/final/FSD-Home_paper.pdf) · [LaTeX source](docs/tex/project_final.tex) · [Phase 2 PDF](<docs/archive/phase2/Phase 2 Project_C&D.pdf>) |
 | Presentation | [FSD-Home_presentation.pptx](docs/final/FSD-Home_presentation.pptx) (demo video embedded) |
 | Demo video | [FSD-Home_demo.mp4](docs/final/FSD-Home_demo.mp4) (3 min) |
 | Architecture | [Report figure](docs/figures/architecture-v5.png) |
