@@ -14,7 +14,7 @@ decisions rules cannot express:
 
 Phrasing a Tier-2 question used to be a third job. It is now a template by
 default: the model took ~2 s and left out the five-minute deadline every time,
-and the template says all four things a senior needs (what is wrong, what will
+and the template says all four things a person needs (what is wrong, what will
 change, how long they have, what to say). `llm_phrase` turns the model back on
 for anyone who wants the richer sentence.
 
@@ -39,7 +39,7 @@ from datetime import datetime
 from . import approval, audit, budget, db, events, llm, policy, preference, regions, risk, sensors
 
 DECIDE_SYSTEM = """You are the decision layer of a proactive smart-home agent for a
-household that includes a senior. Sensors have flagged a risk; rules have
+household. Sensors have flagged a risk; rules have
 proposed candidate actions. Your job is to choose.
 
 Choose only from the candidates, and list them in the order they should run.
@@ -92,7 +92,7 @@ object: {"kind": "...", "verdict": "ALLOW|BLOCK|DELAY|OPTIMIZE",
 "reason": "one short clause", "scheduled_at": "ISO time if DELAY"}.
 A BLOCK verdict you return is honoured; it is never overridden into a start."""
 
-QUESTION_SYSTEM = """You are writing one short question for an elderly homeowner.
+QUESTION_SYSTEM = """You are writing one short question for the homeowner.
 The house wants to take an action that changes their plans, so it must ask
 first. Rules:
 - one question, at most two short sentences, no technical terms
@@ -125,7 +125,7 @@ def _join(items: list[str]) -> str:
 
 
 def _plain(r: risk.Risk, snap: dict) -> str:
-    """The same finding in words a senior can act on.
+    """The same finding in words anyone can act on.
 
     The index score, the extrapolation and the wattage belong in the payload,
     where the audit trail and the specification can see them. They do not

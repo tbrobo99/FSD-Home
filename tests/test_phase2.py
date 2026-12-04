@@ -350,7 +350,7 @@ class ProactiveNoLLMTest(Base):
         self.assertIn("yes or no", q.lower())
 
     def test_tier1_report_is_plain_language(self):
-        """The sentence a senior reads must not contain an index score.
+        """The sentence the household reads must not contain an index score.
 
         "Mold risk 82/100 on the washer drum (90% humidity, predicted 90% in
         30 min)" is a report for the spec. The person the product exists for
