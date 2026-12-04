@@ -35,7 +35,7 @@ not infer a final submission from a filename or modification date.
   describe the Phase 2 specification and decision subsystem.
 - [`archive/phase2/tex/part-a.tex`](archive/phase2/tex/part-a.tex) and
   [`archive/phase2/tex/part-b.tex`](archive/phase2/tex/part-b.tex) are earlier report sources.
-- [`archive/phase2/project_specifications.tex`](archive/phase2/project_specifications.tex) is an earlier specification source.
+- [`archive/phase2/tex/project_specifications.tex`](archive/phase2/tex/project_specifications.tex) is an earlier specification source.
 - [`archive/phase2/DEMO.md`](archive/phase2/DEMO.md) is an older three-minute script for an earlier UI and scheduler-focused
   demo. Keep it for history; use the current README scenarios for the December presentation.
 - Current `v5-` screenshots remain under [`figures/`](figures/) because the latest report source
