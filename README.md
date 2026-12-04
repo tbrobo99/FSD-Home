@@ -140,7 +140,7 @@ python -m eval.run --min 0.95
 python -m eval.week
 ```
 
-The 495-test suite covers the decision gate, approvals, append-only audit trail, scheduling, load
+The 498-test suite covers the decision gate, approvals, append-only audit trail, scheduling, load
 planning, energy modes, chat routing, and fail-closed behaviour. GitHub Actions repeats the unit
 and intent-evaluation suites on Windows and Linux with Python 3.10, 3.12, and 3.13.
 
