@@ -1,20 +1,22 @@
 # Test plan
 
-This file records what was actually run, not what we hoped would pass. Every
-"Actual" and "Status" below comes from an executed command on the current
-`main` commit. To reproduce:
+This file records what was actually run, not what we hoped would pass. The original results below were recorded on `main`.
+The approval safety enhancement results were recorded separately
+on the local contribution branch. To reproduce:
 
 ```bash
 python -m unittest discover -s tests -v
 python -m eval.run
 ```
 
-Last run: 364 unit tests OK; intent-parser regression 68/68 (100.0%).
+Latest local regression run: 509 tests OK (2026-12-05).
+Previous intent-parser regression: 68/68 (100.0%); not rerun in this validation.
 
 ## 1. Unit / integration test cases
 
 Grouped by module. The "Actual" column is the observed result of running that
-module; the full suite was also run once as a whole (364 tests, OK).
+module; the original full suite was run as a whole (364 tests, OK).
+The latest local regression results are documented below.
 
 | # | Test case | Expected behavior | Actual behavior | Status |
 |---|---|---|---|---|
@@ -32,6 +34,44 @@ module; the full suite was also run once as a whole (364 tests, OK).
 | 12 | Intent-parser regression (`eval.run`) | ≥95% intent accuracy | 68/68 = 100.0% | PASS |
 | 13 | Savings report (`test_savings`) | Energy / cost / CO2 estimates use sourced figures | Passed after merge | PASS |
 | 14 | Heat & energy indices (`test_heat_energy`) | HSI / PLI indices score as specified | Passed after merge | PASS |
+
+### Level 2 approval safety enhancement
+
+Validation date: 2026-12-05.
+
+The approval queue now follows a fail-closed policy when an approval
+deadline is invalid or missing. Such requests are closed as expired
+rather than confirmed or left pending.
+
+Both confirmation and periodic expiry processing record the blocking
+reason in the append-only audit trail.
+
+| Test case | Expected behavior | Actual behavior | Status |
+|---|---|---|---|
+| Confirmation after decline | Previously declined approval cannot be confirmed | Passed | PASS |
+| Concurrent confirmations | Only one confirmation succeeds | Passed | PASS |
+| Approval queue restart simulation | Previous approval ID is rejected by a new queue | Passed | PASS |
+| Unknown approval ID | Unknown requests cannot be confirmed or declined | Passed | PASS |
+| Invalid deadline | Confirmation is blocked | Passed | PASS |
+| Missing deadline | Confirmation is blocked | Passed | PASS |
+| Invalid deadline sweep | Invalid pending request is expired | Passed | PASS |
+| Missing deadline sweep | Request without a deadline is expired | Passed | PASS |
+| Valid pending approval | Valid request remains pending | Passed | PASS |
+| Confirmation audit trail | Approval ID and blocking reason are recorded | Passed | PASS |
+| Expiry sweep audit trail | Approval ID and blocking reason are recorded | Passed | PASS |
+
+Test file: `tests/test_approval_safety.py`
+
+Before the safety fix, the initial six tests produced four passes and
+two failures. After the fix and additional coverage, all eleven
+approval safety tests passed.
+
+Full regression suite: 509/509 tests passed in 105.219 seconds
+using Python 3.13.17.
+
+These results were obtained locally on the safety enhancement branch.
+The tests use a temporary database and do not verify physical
+appliance operation or the deployed cloud interface.
 
 ## 2. Manual / demo test cases (run by a human)
 
@@ -54,3 +94,9 @@ executes them. Do not mark them PASS without evidence.
   regression, the auth HTTP flow, and the SSE delivery.
 - **Implemented but needs a device/browser to demo:** password gate on the
   cloud host, system notifications, phone voice, UI switching.
+
+- **Proven by the 2026-12-05 local regression run:** all 509 tests,
+  including 11 additional approval safety tests.
+- **Not verified in this run:** physical appliance operation,
+  cloud deployment, browser behavior, and the separate intent-parser
+  evaluation.
