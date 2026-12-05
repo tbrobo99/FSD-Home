@@ -153,8 +153,18 @@ class ApprovalQueue:
                     audit.blocked("answered after the deadline",
                                   context=ap.audit_ctx(), device_id=_device_of(ap))
                     return None
-            except ValueError:
-                pass  # no deadline recorded: nothing to enforce
+            except (ValueError, TypeError):
+                # Fail closed when the approval deadline cannot be validated.
+                ap.status = "expired"
+                self._late[approval_id] = ap
+                reason = "invalid or missing approval deadline"
+                db.log("approval.expired",
+                       f"{approval_id} {ap.risk_kind}: {reason}; nothing executed")
+                _audit("approval.expired", ap, device_id=_device_of(ap),
+                       detail=f"{reason}; nothing executed")
+                audit.blocked(reason, context=ap.audit_ctx(),
+                              device_id=_device_of(ap))
+                return None
             ap.status, ap.decided_by, ap.channel = "confirmed", "user", channel
         db.log("approval.confirm", f"{approval_id} {ap.risk_kind}")
         if not _audit("approval.confirmed", ap, device_id=_device_of(ap),
@@ -217,24 +227,34 @@ class ApprovalQueue:
         """Close everything past its deadline. Nothing is executed; that is the point."""
         now = now or datetime.now()
         expired: list[Approval] = []
+        invalid_deadlines: set[str] = set()
         with self._lock:
             for ap in self._items.values():
                 if ap.status != "pending":
                     continue
                 try:
                     due = datetime.fromisoformat(ap.expires_at)
-                except ValueError:
-                    continue
-                if due <= now:
+                    is_expired = due <= now
+                except (ValueError, TypeError):
+                    # Invalid deadlines must also fail closed.
+                    is_expired = True
+                    invalid_deadlines.add(ap.id)
+                if is_expired:
                     ap.status = "expired"
                     expired.append(ap)
         for ap in expired:
+            reason = (
+                "invalid or missing approval deadline"
+                if ap.id in invalid_deadlines
+                else "no response within the window"
+            )
             db.log("approval.expired",
-                   f"{ap.id} {ap.risk_kind}: no response within the window; nothing was changed")
+                   f"{ap.id} {ap.risk_kind}: {reason}; nothing was changed")
             _audit("approval.expired", ap, device_id=_device_of(ap),
-                   detail="no response within the window; nothing executed")
-            audit.blocked("approval expired", context=ap.audit_ctx(),
-                          device_id=_device_of(ap))
+                   detail=f"{reason}; nothing executed")
+            audit.blocked(
+                reason if ap.id in invalid_deadlines else "approval expired",
+                context=ap.audit_ctx(), device_id=_device_of(ap))
         return expired
 
     # ---------------------------------------------------------------- read
