@@ -24,6 +24,21 @@ const approvalUncertain = new Set();
 let refreshSequence = 0;
 let lastAppliedRefresh = 0;
 
+// Approval data must be recent before accepting an answer.
+const APPROVAL_STATUS_MAX_AGE_MS = 10000;
+let approvalStatusHealthy = false;
+let lastApprovalStatusAt = null;
+
+function approvalStatusFresh(now = Date.now()) {
+  if (!approvalStatusHealthy ||
+      !Number.isFinite(lastApprovalStatusAt)) {
+    return false;
+  }
+
+  const age = now - lastApprovalStatusAt;
+  return age >= 0 && age < APPROVAL_STATUS_MAX_AGE_MS;
+}
+
 
 function approvalDeadline(approval, now = Date.now() + serverSkewMs) {
   const raw = approval && approval.expires_at;
@@ -99,6 +114,8 @@ const T = {
     language: "Language", demo: "Demo situations", activity: "Activity", classic: "Other screens",
     askNo: "No", askYes: "Yes", askNote: (s) => `No answer in ${s}? Nothing changes.`,
     askProcessing: "Processing your answer...",
+    askConnectionLost: "Connection unavailable. Please wait for reconnection.",
+    askStatusStale: "Approval status is outdated. Waiting for an update.",
     askApproved: "Approval processed successfully.",
     askDeclined: "Request declined. No action authorized.",
     askBlocked: "Action blocked by a safety check.",
@@ -546,7 +563,8 @@ function renderSheet() {
     const deadline = approvalDeadline(a);
     const busy = approvalInFlight.has(String(a.id));
     const uncertain = approvalUncertain.has(String(a.id));
-    const blocked = busy || uncertain || deadline.state !== "active";
+    const fresh = approvalStatusFresh();
+    const blocked = busy || uncertain || !fresh || deadline.state !== "active";
 
     row.querySelectorAll("button[data-answer]").forEach((button) => {
       button.disabled = blocked;
@@ -562,6 +580,10 @@ function renderSheet() {
       status.textContent = t("askInvalid");
     } else if (deadline.state === "expired") {
       status.textContent = t("askExpired");
+    } else if (!fresh) {
+      status.textContent = t(approvalStatusHealthy
+        ? "askStatusStale"
+        : "askConnectionLost");
     } else {
       const seconds = deadline.seconds;
       const mmss = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
@@ -596,6 +618,7 @@ function render() {
 
 async function refresh() {
   const sequence = ++refreshSequence;
+  const requestedAt = Date.now();
   try {
     const rg = encodeURIComponent(region);
     const [s, p, b, w, d, a] = await Promise.all([
@@ -611,8 +634,11 @@ async function refresh() {
     const approvalStatusValid = p &&
       !p.error && Array.isArray(p.pending_approvals);
 
+    approvalStatusHealthy = Boolean(approvalStatusValid);
+
     snap = s;
     if (approvalStatusValid) {
+      lastApprovalStatusAt = requestedAt;
       pro = p;
       for (const id of approvalUncertain) {
         if (!p.pending_approvals.some((a) => String(a.id) === id)) {
@@ -625,6 +651,12 @@ async function refresh() {
     render();
     return Boolean(approvalStatusValid);
   } catch (e) {
+    if (sequence > lastAppliedRefresh) {
+      lastAppliedRefresh = sequence;
+      approvalStatusHealthy = false;
+      renderSheet();
+    }
+
     if (sequence === refreshSequence && e.message !== "auth") {
       toast(t("failed"));
     }
@@ -681,6 +713,15 @@ document.addEventListener("click", async (ev) => {
 
     if (answer !== "yes" && answer !== "no") return;
     if (approvalInFlight.has(id) || approvalUncertain.has(id)) return;
+
+    // Fail closed when approval information cannot be trusted.
+    if (!approvalStatusFresh()) {
+      toast(t(approvalStatusHealthy
+        ? "askStatusStale"
+        : "askConnectionLost"));
+      renderSheet();
+      return;
+    }
 
     const approval = ((pro && pro.pending_approvals) || [])
       .find((a) => String(a.id) === id);

@@ -84,6 +84,20 @@ test("Numeric deadline is rejected", () => {
   }, now).state, "invalid");
 });
 
+function loadApprovalStatus(ctx) {
+  const start = source.indexOf("const APPROVAL_STATUS_MAX_AGE_MS");
+  const end = source.indexOf("function approvalDeadline(", start);
+
+  assert.ok(start >= 0 && end > start);
+
+  vm.runInContext(source.slice(start, end), ctx);
+
+  vm.runInContext(`
+    approvalStatusHealthy = true;
+    lastApprovalStatusAt = Date.now();
+  `, ctx);
+}
+
 function createClickHarness(approval, apiHandler) {
   const handlers = {};
   const calls = [];
@@ -108,6 +122,8 @@ function createClickHarness(approval, apiHandler) {
       return apiHandler(url, options);
     }
   });
+
+  loadApprovalStatus(ctx);
 
   const start = source.indexOf(
     'document.addEventListener("click"'
@@ -249,6 +265,7 @@ function createRefreshHarness(handler) {
     lastAppliedRefresh: 0,
     approvalUncertain: new Set(["approval_test"]),
     render: () => {},
+    renderSheet: () => {},
     toast: () => {},
     t: key => key,
     api: async (url) => {
@@ -261,6 +278,8 @@ function createRefreshHarness(handler) {
       return { audit: [] };
     }
   });
+
+  loadApprovalStatus(ctx);
 
   const start = source.indexOf("async function refresh()");
   const end = source.indexOf(
@@ -350,4 +369,135 @@ test("Slow response can apply before newer response arrives", async () => {
   pending[1]({ pending_approvals: [] });
   assert.equal(await newer, true);
   assert.equal(h.pro.pending_approvals.length, 0);
+});
+
+test("Initial unverified approval status is blocked", () => {
+  const h = createClickHarness(
+    activeApproval(), async () => ({ ok: true })
+  );
+
+  vm.runInContext(`
+    approvalStatusHealthy = false;
+    lastApprovalStatusAt = null;
+  `, h.ctx);
+
+  assert.equal(h.ctx.approvalStatusFresh(), false);
+});
+
+test("Recent healthy approval status is accepted", () => {
+  const h = createClickHarness(
+    activeApproval(), async () => ({ ok: true })
+  );
+
+  assert.equal(h.ctx.approvalStatusFresh(), true);
+});
+
+test("Approval status becomes stale at ten seconds", () => {
+  const h = createClickHarness(
+    activeApproval(), async () => ({ ok: true })
+  );
+
+  vm.runInContext("lastApprovalStatusAt = 100000", h.ctx);
+
+  assert.equal(h.ctx.approvalStatusFresh(109999), true);
+  assert.equal(h.ctx.approvalStatusFresh(110000), false);
+});
+
+test("Disconnected approval sends no confirm request", async () => {
+  const h = createClickHarness(
+    activeApproval(), async () => ({ ok: true })
+  );
+
+  vm.runInContext("approvalStatusHealthy = false", h.ctx);
+
+  await h.click("yes");
+
+  assert.equal(h.calls.length, 0);
+  assert.ok(h.messages.includes("askConnectionLost"));
+});
+
+test("Disconnected approval sends no decline request", async () => {
+  const h = createClickHarness(
+    activeApproval(), async () => ({ ok: true })
+  );
+
+  vm.runInContext("approvalStatusHealthy = false", h.ctx);
+
+  await h.click("no");
+
+  assert.equal(h.calls.length, 0);
+});
+
+test("Stale approval sends no request", async () => {
+  const h = createClickHarness(
+    activeApproval(), async () => ({ ok: true })
+  );
+
+  vm.runInContext(
+    "lastApprovalStatusAt = Date.now() - 11000",
+    h.ctx
+  );
+
+  await h.click("yes");
+
+  assert.equal(h.calls.length, 0);
+  assert.ok(h.messages.includes("askStatusStale"));
+});
+
+test("Failed refresh invalidates approval status", async () => {
+  const h = createRefreshHarness(async () => {
+    throw new Error("network");
+  });
+
+  assert.equal(await h.refresh(), false);
+  assert.equal(h.approvalStatusFresh(), false);
+  assert.equal(h.pro.pending_approvals.length, 1);
+});
+
+test("Malformed response invalidates approval status", async () => {
+  const h = createRefreshHarness(async () => ({
+    pending_approvals: null
+  }));
+
+  assert.equal(await h.refresh(), false);
+  assert.equal(h.approvalStatusFresh(), false);
+});
+
+test("Successful refresh restores approval status", async () => {
+  let connected = false;
+
+  const h = createRefreshHarness(async () => {
+    if (!connected) throw new Error("network");
+    return { pending_approvals: [activeApproval()] };
+  });
+
+  assert.equal(await h.refresh(), false);
+  assert.equal(h.approvalStatusFresh(), false);
+
+  connected = true;
+
+  assert.equal(await h.refresh(), true);
+  assert.equal(h.approvalStatusFresh(), true);
+  assert.equal(h.approvalUncertain.has("approval_test"), true);
+});
+
+test("Older successful response cannot override newer failure", async () => {
+  const pending = [];
+
+  const h = createRefreshHarness(
+    () => new Promise(resolve => pending.push(resolve))
+  );
+
+  const older = h.refresh();
+  const newer = h.refresh();
+
+  pending[1]({ error: "connection unavailable" });
+
+  assert.equal(await newer, false);
+  assert.equal(h.approvalStatusFresh(), false);
+
+  pending[0]({ pending_approvals: [activeApproval()] });
+
+  assert.equal(await older, false);
+  assert.equal(h.approvalStatusFresh(), false);
 });
