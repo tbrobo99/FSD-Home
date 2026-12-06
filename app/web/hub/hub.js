@@ -40,6 +40,81 @@ function approvalStatusFresh(now = Date.now()) {
 }
 
 
+// Session-only approval feedback, separate from the audit trail.
+const MAX_APPROVAL_RESULTS = 3;
+const approvalResults = [];
+
+function renderApprovalResults() {
+  const panel = document.getElementById("approvalResults");
+  const list = document.getElementById("approvalResultsList");
+
+  if (!panel || !list) return;
+
+  list.replaceChildren();
+
+  for (const result of approvalResults) {
+    const item = document.createElement("div");
+    item.className = "approval-result";
+    item.dataset.state = result.state;
+
+    const fields = [
+      ["approval-result-title", result.title],
+      ["approval-result-question", result.question],
+      ["approval-result-message", result.message],
+      ["approval-result-time", result.time]
+    ];
+
+    for (const [className, value] of fields) {
+      const element = document.createElement("div");
+      element.className = className;
+      element.textContent = value;
+      item.appendChild(element);
+    }
+
+    list.appendChild(item);
+  }
+
+  panel.hidden = approvalResults.length === 0;
+}
+
+function recordApprovalResult(approval, state, message) {
+  const titles = {
+    approved: "Approval processed",
+    declined: "Request declined",
+    blocked: "Action blocked",
+    expired: "Request expired",
+    uncertain: "Result unverified"
+  };
+
+  approvalResults.unshift({
+    id: String(approval.id),
+    state,
+    title: titles[state] || titles.uncertain,
+    question: t("q")[approval.action_kind] ||
+      approval.question || approval.action_kind ||
+      "Approval request",
+    message: String(message),
+    time: new Date().toLocaleTimeString("en-US")
+  });
+
+  approvalResults.length = Math.min(
+    approvalResults.length,
+    MAX_APPROVAL_RESULTS
+  );
+
+  renderApprovalResults();
+}
+
+function showApprovalResult(approval, state, message, ms = 6500) {
+  toast(message, ms);
+  recordApprovalResult(approval, state, message);
+}
+
+function clearApprovalResults() {
+  approvalResults.length = 0;
+  renderApprovalResults();
+}
+
 function approvalDeadline(approval, now = Date.now() + serverSkewMs) {
   const raw = approval && approval.expires_at;
 
@@ -668,6 +743,16 @@ async function refresh() {
 function go(name) { tab = ["home", "devices", "energy", "activity", "menu"].includes(name) ? name : "home";
   history.replaceState(null, "", "#" + tab); window.scrollTo(0, 0); render(); refresh(); }
 
+const clearResultsButton = document.getElementById(
+  "clearApprovalResults"
+);
+
+if (clearResultsButton) {
+  clearResultsButton.addEventListener("click", () => {
+    clearApprovalResults();
+  });
+}
+
 document.addEventListener("click", async (ev) => {
   const el = ev.target.closest("button, a"); if (!el) return;
   if (el.dataset.tab) return go(el.dataset.tab);
@@ -749,23 +834,42 @@ document.addEventListener("click", async (ev) => {
       );
 
       if (r && r.expired === true) {
-        toast(t("askExpired"), 6500);
+        showApprovalResult(
+          approval, "expired", t("askExpired")
+        );
       } else if (r && r.audit_blocked === true) {
-        toast(r.error || t("askAuditBlocked"), 6500);
+        showApprovalResult(
+          approval, "blocked",
+          r.error || t("askAuditBlocked")
+        );
       } else if (r && r.blocked === true) {
-        toast(r.reason
-          ? t("askBlockedReason")(r.reason)
-          : t("askBlocked"), 6500);
+        showApprovalResult(
+          approval, "blocked",
+          r.reason
+            ? t("askBlockedReason")(r.reason)
+            : t("askBlocked")
+        );
       } else if (r && r.error) {
-        toast(r.error, 6500);
+        showApprovalResult(
+          approval, "uncertain", r.error
+        );
       } else if (r && r.ok === true) {
-        toast(answer === "yes" ? t("askApproved") : t("askDeclined"));
+        showApprovalResult(
+          approval,
+          answer === "yes" ? "approved" : "declined",
+          answer === "yes" ? t("askApproved") : t("askDeclined"),
+          4200
+        );
       } else {
-        toast(t("askUncertain"), 6500);
+        showApprovalResult(
+          approval, "uncertain", t("askUncertain")
+        );
       }
     } catch (e) {
       if (e.message !== "auth") {
-        toast(t("askUncertain"), 6500);
+        showApprovalResult(
+          approval, "uncertain", t("askUncertain")
+        );
       }
     } finally {
       approvalUncertain.add(id);

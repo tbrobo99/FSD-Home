@@ -160,3 +160,85 @@ Observed results:
 - Real appliance execution and AWS deployment were not tested.
 - Intent evaluation and simulated-week evaluation were not rerun.
 - JavaScript tests were executed locally, not through GitHub Actions.
+
+## Level 2 Approval Connection Safety and Result Feedback
+
+Date: 2026-12-07
+
+### Connection Safety Improvements
+
+- Block approval and decline requests when server status
+  is unavailable or outdated.
+- Require verified approval status before accepting answers.
+- Apply a 10-second approval status freshness threshold.
+- Restore approval availability after a valid status update,
+  subject to existing deadline and uncertainty checks.
+- Prevent older successful responses from overriding
+  newer connection failures.
+
+### Approval Result Feedback Improvements
+
+- Display recent approval results alongside existing
+  toast notifications.
+- Distinguish approved, declined, blocked, expired,
+  and unverified outcomes.
+- Retain up to three recent results, newest first.
+- Display request descriptions, result messages,
+  and local processing times in English format.
+- Allow users to clear recent results.
+- Keep result history in page memory, separate from
+  the persistent server audit trail.
+- Update browser asset cache versions.
+
+### Automated Verification
+
+Run:
+
+    node --check app/web/hub/hub.js
+    node --test tests/test_approval_ui.cjs
+    python -m unittest discover -s tests -v
+
+| Test category | Passed | Failed |
+|---|---:|---:|
+| Existing approval UI safety tests | 23 | 0 |
+| Connection safety tests | 10 | 0 |
+| Approval result feedback tests | 10 | 0 |
+| Python regression suite | 509 | 0 |
+| Total | 552 | 0 |
+
+Environment:
+- Windows 11
+- Python 3.13.17
+- Node.js 24.21.0
+
+Python regression runtime: 112.448 seconds.
+
+### Manual Browser Verification
+
+Environment: local mock simulator, oven scenario,
+LLM disabled, no real LG device connection.
+
+Observed results:
+- Level 2 approval requests displayed correctly.
+- Approval and decline result cards displayed correctly.
+- Recent results remained visible after toast notifications.
+- Newest results appeared first.
+- Previous results remained visible.
+- Clear button removed the result panel.
+- New results appeared again after clearing.
+- Processing times displayed in English format.
+- Browser reload cleared the temporary result history.
+- Home interface remained accessible.
+
+### Verification Limitations
+
+- JavaScript tests use mocked API responses and UI dependencies.
+- The three-result retention limit was verified automatically,
+  not manually in the browser.
+- Connection failure and stale-status behavior were verified
+  through automated tests, not manual network interruption.
+- Server audit persistence after clearing UI results was
+  not independently verified in the browser.
+- Real appliance execution and AWS deployment were not tested.
+- Intent and simulated-week evaluations were not rerun.
+- GitHub Actions integration remains pending.

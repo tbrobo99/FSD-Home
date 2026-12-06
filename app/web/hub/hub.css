@@ -190,3 +190,93 @@ main { padding: 4px 20px 20px; display: flex; flex-direction: column; gap: 16px;
 .ideas .idea:first-of-type { border-top: none; }
 .ideas .two { display: flex; gap: 8px; margin-top: 4px; }
 .ideas .two .btn { flex: 1; }
+
+/* Recent approval results */
+.approval-results {
+  margin: 12px 16px;
+  padding: 14px 16px;
+  background: var(--card);
+  border-radius: var(--r-card);
+  color: var(--ink);
+}
+
+.approval-results-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.approval-results-header h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.approval-results-header button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  border: 0;
+  border-radius: 12px;
+  background: var(--chip);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.approval-result {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 8px;
+  padding: 12px;
+  border-radius: 12px;
+  border-left: 4px solid var(--ink-3);
+  background: var(--bg);
+  overflow-wrap: anywhere;
+}
+
+.approval-result[data-state="approved"] {
+  border-left-color: #27864a;
+}
+
+.approval-result[data-state="declined"] {
+  border-left-color: #737373;
+}
+
+.approval-result[data-state="blocked"] {
+  border-left-color: #b42318;
+}
+
+.approval-result[data-state="expired"],
+.approval-result[data-state="uncertain"] {
+  border-left-color: #b7791f;
+}
+
+.approval-result-title {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.approval-result-question {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.approval-result-message {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+
+.approval-result-time {
+  font-size: 12px;
+  color: var(--ink-2);
+}
+
+.approval-results-header button:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}

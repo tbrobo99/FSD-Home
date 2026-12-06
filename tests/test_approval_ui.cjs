@@ -86,7 +86,7 @@ test("Numeric deadline is rejected", () => {
 
 function loadApprovalStatus(ctx) {
   const start = source.indexOf("const APPROVAL_STATUS_MAX_AGE_MS");
-  const end = source.indexOf("function approvalDeadline(", start);
+  const end = source.indexOf("const MAX_APPROVAL_RESULTS", start);
 
   assert.ok(start >= 0 && end > start);
 
@@ -124,6 +124,20 @@ function createClickHarness(approval, apiHandler) {
   });
 
   loadApprovalStatus(ctx);
+
+  const resultStart = source.indexOf("const MAX_APPROVAL_RESULTS");
+  const resultEnd = source.indexOf(
+    "function approvalDeadline(", resultStart
+  );
+
+  assert.ok(resultStart >= 0 && resultEnd > resultStart);
+
+  ctx.document.getElementById = () => null;
+  ctx.t = key => key === "q" ? {} : key;
+
+  vm.runInContext(
+    source.slice(resultStart, resultEnd), ctx
+  );
 
   const start = source.indexOf(
     'document.addEventListener("click"'
@@ -500,4 +514,146 @@ test("Older successful response cannot override newer failure", async () => {
 
   assert.equal(await older, false);
   assert.equal(h.approvalStatusFresh(), false);
+});
+
+function getApprovalResults(h) {
+  return vm.runInContext("approvalResults", h.ctx);
+}
+
+test("Successful approval is recorded", async () => {
+  const h = createClickHarness(
+    activeApproval(), async () => ({ ok: true })
+  );
+
+  await h.click("yes");
+
+  const results = getApprovalResults(h);
+  assert.equal(results.length, 1);
+  assert.equal(results[0].state, "approved");
+  assert.equal(results[0].message, "askApproved");
+});
+
+test("Successful decline is recorded", async () => {
+  const h = createClickHarness(
+    activeApproval(), async () => ({ ok: true })
+  );
+
+  await h.click("no");
+
+  assert.equal(getApprovalResults(h)[0].state, "declined");
+});
+
+test("Safety-blocked action is recorded", async () => {
+  const h = createClickHarness(
+    activeApproval(),
+    async () => ({ ok: false, blocked: true })
+  );
+
+  await h.click("yes");
+
+  assert.equal(getApprovalResults(h)[0].state, "blocked");
+});
+
+test("Audit-blocked action is recorded", async () => {
+  const h = createClickHarness(
+    activeApproval(),
+    async () => ({
+      ok: false,
+      audit_blocked: true,
+      error: "Audit unavailable"
+    })
+  );
+
+  await h.click("yes");
+
+  const result = getApprovalResults(h)[0];
+  assert.equal(result.state, "blocked");
+  assert.equal(result.message, "Audit unavailable");
+});
+
+test("Server-reported expiry is recorded", async () => {
+  const h = createClickHarness(
+    activeApproval(),
+    async () => ({ ok: false, expired: true })
+  );
+
+  await h.click("yes");
+
+  assert.equal(getApprovalResults(h)[0].state, "expired");
+});
+
+test("Network failure is recorded as unverified", async () => {
+  const h = createClickHarness(
+    activeApproval(),
+    async () => { throw new Error("network"); }
+  );
+
+  await h.click("yes");
+
+  assert.equal(getApprovalResults(h)[0].state, "uncertain");
+});
+
+test("Ambiguous response is not recorded as success", async () => {
+  const h = createClickHarness(
+    activeApproval(), async () => ({})
+  );
+
+  await h.click("yes");
+
+  assert.equal(getApprovalResults(h)[0].state, "uncertain");
+});
+
+test("Only three recent approval results are retained", () => {
+  const h = createClickHarness(
+    activeApproval(), async () => ({ ok: true })
+  );
+
+  for (let i = 1; i <= 5; i++) {
+    h.ctx.recordApprovalResult(
+      { id: String(i), question: "Test request" },
+      "approved",
+      "Test result"
+    );
+  }
+
+  const results = getApprovalResults(h);
+
+  assert.equal(results.length, 3);
+  assert.equal(results[0].id, "5");
+  assert.equal(results[2].id, "3");
+});
+
+test("Newest approval result appears first", () => {
+  const h = createClickHarness(
+    activeApproval(), async () => ({ ok: true })
+  );
+
+  h.ctx.recordApprovalResult(
+    { id: "first" }, "approved", "First result"
+  );
+
+  h.ctx.recordApprovalResult(
+    { id: "second" }, "declined", "Second result"
+  );
+
+  const results = getApprovalResults(h);
+
+  assert.equal(results[0].id, "second");
+  assert.equal(results[1].id, "first");
+});
+
+test("Clearing approval results empties the list", () => {
+  const h = createClickHarness(
+    activeApproval(), async () => ({ ok: true })
+  );
+
+  h.ctx.recordApprovalResult(
+    activeApproval(), "approved", "Test result"
+  );
+
+  assert.equal(getApprovalResults(h).length, 1);
+
+  h.ctx.clearApprovalResults();
+
+  assert.equal(getApprovalResults(h).length, 0);
 });
