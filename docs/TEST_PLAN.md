@@ -100,3 +100,63 @@ executes them. Do not mark them PASS without evidence.
 - **Not verified in this run:** physical appliance operation,
   cloud deployment, browser behavior, and the separate intent-parser
   evaluation.
+
+## Level 2 Approval UI Safety Enhancement
+
+Date: 2026-12-06
+
+### Implementation
+
+- Display an individual countdown for each pending approval.
+- Reject missing, malformed, and expired approval deadlines.
+- Disable both approval buttons while a request is processing.
+- Prevent duplicate and conflicting approval submissions.
+- Preserve uncertain approval locks after communication failures.
+- Prevent older refresh responses from overwriting newer state.
+- Display approval, decline, expiry, and safety-block feedback.
+
+### Automated Verification
+
+Run:
+
+    node --test tests/test_approval_ui.cjs
+    python -m unittest discover -s tests -v
+
+| Test category | Passed | Failed |
+|---|---:|---:|
+| Approval deadline validation | 10 | 0 |
+| Approval and decline event handling | 7 | 0 |
+| Server refresh and recovery | 6 | 0 |
+| Python regression suite | 509 | 0 |
+| Total | 532 | 0 |
+
+Environment:
+- Windows 11
+- Python 3.13.17
+- Node.js 24.21.0
+
+Python regression runtime: 122.121 seconds.
+
+### Manual Browser Verification
+
+Environment: local mock simulator, oven scenario,
+LLM disabled, no real LG device connection.
+
+Observed results:
+- Level 2 approval sheet displayed correctly.
+- Individual countdowns displayed for multiple requests.
+- Remaining time decreased during observation.
+- Approval success feedback displayed correctly.
+- Decline success feedback displayed correctly.
+- Approval sheet disappeared after the waiting period.
+- Normal Home interface remained accessible.
+
+### Verification Limitations
+
+- JavaScript tests use mocked API responses and UI dependencies.
+- Visual button disabling during processing was not directly observed.
+- The exact expiry transition was not directly observed.
+- Different simultaneous approval deadlines were not manually tested.
+- Real appliance execution and AWS deployment were not tested.
+- Intent evaluation and simulated-week evaluation were not rerun.
+- JavaScript tests were executed locally, not through GitHub Actions.

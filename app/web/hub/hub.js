@@ -19,6 +19,56 @@ let region = "KR";
 try { region = localStorage.getItem("hub.region") || "KR"; } catch (_) {}
 let lastReply = "";
 let serverSkewMs = 0;   // server-local clock minus phone clock (deadlines are server-local)
+const approvalInFlight = new Set();
+const approvalUncertain = new Set();
+let refreshSequence = 0;
+let lastAppliedRefresh = 0;
+
+
+function approvalDeadline(approval, now = Date.now() + serverSkewMs) {
+  const raw = approval && approval.expires_at;
+
+  if (typeof raw !== "string" || !raw.trim()) {
+    return { state: "invalid", seconds: 0 };
+  }
+
+  const match = raw.match(
+    /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,6})?$/
+  );
+
+  if (!match) {
+    return { state: "invalid", seconds: 0 };
+  }
+
+  const [, y, mo, d, h, mi, s] = match.map(Number);
+  const leap = y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0);
+  const days = [31, leap ? 29 : 28, 31, 30, 31, 30,
+                31, 31, 30, 31, 30, 31];
+
+  if (y < 1 || mo < 1 || mo > 12 ||
+      d < 1 || d > days[mo - 1] ||
+      h > 23 || mi > 59 || s > 59) {
+    return { state: "invalid", seconds: 0 };
+  }
+
+  const deadline = Date.parse(raw);
+
+  if (!Number.isFinite(deadline) || !Number.isFinite(now)) {
+    return { state: "invalid", seconds: 0 };
+  }
+
+  const remaining = deadline - now;
+
+  if (remaining <= 0) {
+    return { state: "expired", seconds: 0 };
+  }
+
+  return {
+    state: "active",
+    seconds: Math.ceil(remaining / 1000)
+  };
+}
+
 
 const T = {
   en: {
@@ -48,6 +98,18 @@ const T = {
     talk: "Talk to your home", talkPh: "e.g. turn on the dryer", send: "Send",
     language: "Language", demo: "Demo situations", activity: "Activity", classic: "Other screens",
     askNo: "No", askYes: "Yes", askNote: (s) => `No answer in ${s}? Nothing changes.`,
+    askProcessing: "Processing your answer...",
+    askApproved: "Approval processed successfully.",
+    askDeclined: "Request declined. No action authorized.",
+    askBlocked: "Action blocked by a safety check.",
+    askBlockedReason: (reason) => `Action blocked: ${reason}`,
+    askAuditBlocked: "Action blocked because the audit trail could not be written.",
+
+    askExpired: "This request has expired.",
+    askInvalid: "Invalid approval deadline. Approval unavailable.",
+    askUncertain: "Could not verify your answer. Check the current status.",
+    askChecking: "Checking request status...",
+    askRemaining: (s) => `Time remaining: ${s}`,
     askTitle: "Your home needs an answer", spare: (k) => `${k} kW spare`, over: "over the limit",
     sc: { idle: "Normal", mold: "Wet washer", oven: "Dryer + dinner soon", heatwave: "Hot night", peak: "Peak rate" },
     rooms: { "Living Room": "Living room", Kitchen: "Kitchen", Bedroom: "Bedroom", Balcony: "Balcony" },
@@ -440,26 +502,73 @@ function viewMenu() {
 function renderSheet() {
   const list = (pro && pro.pending_approvals) || [];
   const sheet = $("#sheet"), scrim = $("#scrim");
-  if (!list.length) { sheet.hidden = scrim.hidden = true; sheet.innerHTML = ""; return; }
-  const left = Math.max(0, Math.min(...list.map((a) => (Date.parse(a.expires_at) - (Date.now() + serverSkewMs)) / 1000)));
-  const mmss = `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, "0")}`;
-  const sig = list.map((a) => a.id).join(",");
+
+  if (!list.length) {
+    sheet.hidden = scrim.hidden = true;
+    sheet.innerHTML = "";
+    sheet.dataset.sig = "";
+    return;
+  }
+
+  const sig = JSON.stringify(list.map((a) => [
+    a.id, a.risk_kind, a.action_kind, a.question, a.expires_at
+  ]));
+
   if (sheet.dataset.sig !== sig) {
     sheet.dataset.sig = sig;
-    const rk = list[0].risk_kind, dr = ((pro.risks || {})[rk] || {}).drivers || {}, tg = t("tg");
+    const rk = list[0].risk_kind;
+    const dr = ((pro.risks || {})[rk] || {}).drivers || {};
+    const tg = t("tg");
     const tags = [];
+
     if (dr.kitchen_temp != null) tags.push(tg.kitchen(Math.round(dr.kitchen_temp * 10) / 10));
     if (((pro.appliances || {}).dryer || {}).power) tags.push(tg.dryer);
     if (dr.cooking_scheduled_in_min != null) tags.push(tg.cook(dr.cooking_scheduled_in_min));
     if (dr.total_load_w != null) tags.push(tg.load((dr.total_load_w / 1000).toFixed(1)));
-    sheet.innerHTML = `<i class="grab"></i><h3>${esc(t("rk")[rk] || t("askTitle"))}</h3>
+
+    sheet.innerHTML = `<i class="grab"></i>
+      <h3>${esc(t("rk")[rk] || t("askTitle"))}</h3>
       <div class="tags">${tags.map((x) => `<span>${esc(x)}</span>`).join("")}</div>
-      ${list.map((a) => `<div class="ask"><b>${esc(t("q")[a.action_kind] || a.question)}</b><div class="ask-btns">
-        <button type="button" data-answer="no" data-id="${esc(a.id)}">${t("askNo")}</button>
-        <button type="button" class="yes" data-answer="yes" data-id="${esc(a.id)}">${t("askYes")}</button></div></div>`).join("")}
-      <span class="tiny faint" id="askClock"></span>`;
+      ${list.map((a) => `<div class="ask" data-approval-id="${esc(a.id)}">
+        <b>${esc(t("q")[a.action_kind] || a.question)}</b>
+        <div class="ask-btns">
+          <button type="button" data-answer="no" data-id="${esc(a.id)}">${t("askNo")}</button>
+          <button type="button" class="yes" data-answer="yes" data-id="${esc(a.id)}">${t("askYes")}</button>
+        </div>
+        <span class="tiny faint ask-status"></span>
+      </div>`).join("")}`;
   }
-  const clock = $("#askClock"); if (clock) clock.textContent = t("askNote")(mmss);
+
+  sheet.querySelectorAll("[data-approval-id]").forEach((row) => {
+    const a = list.find((item) => String(item.id) === row.dataset.approvalId);
+    if (!a) return;
+
+    const deadline = approvalDeadline(a);
+    const busy = approvalInFlight.has(String(a.id));
+    const uncertain = approvalUncertain.has(String(a.id));
+    const blocked = busy || uncertain || deadline.state !== "active";
+
+    row.querySelectorAll("button[data-answer]").forEach((button) => {
+      button.disabled = blocked;
+    });
+
+    const status = row.querySelector(".ask-status");
+
+    if (busy) {
+      status.textContent = t("askProcessing");
+    } else if (uncertain) {
+      status.textContent = t("askUncertain");
+    } else if (deadline.state === "invalid") {
+      status.textContent = t("askInvalid");
+    } else if (deadline.state === "expired") {
+      status.textContent = t("askExpired");
+    } else {
+      const seconds = deadline.seconds;
+      const mmss = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+      status.textContent = t("askRemaining")(mmss);
+    }
+  });
+
   sheet.hidden = scrim.hidden = false;
 }
 
@@ -486,6 +595,7 @@ function render() {
 }
 
 async function refresh() {
+  const sequence = ++refreshSequence;
   try {
     const rg = encodeURIComponent(region);
     const [s, p, b, w, d, a] = await Promise.all([
@@ -495,10 +605,31 @@ async function refresh() {
       tab === "activity" ? api(`/api/savings?period=today&region=${rg}`).catch(() => null) : Promise.resolve(today),
       tab === "home" || tab === "activity" ? api("/api/audit?limit=60").then((x) => x.audit).catch(() => null) : Promise.resolve(auditRows),
     ]);
-    snap = s; pro = p; budget = b; week = w; today = d; auditRows = a;
+    if (sequence <= lastAppliedRefresh) return false;
+    lastAppliedRefresh = sequence;
+
+    const approvalStatusValid = p &&
+      !p.error && Array.isArray(p.pending_approvals);
+
+    snap = s;
+    if (approvalStatusValid) {
+      pro = p;
+      for (const id of approvalUncertain) {
+        if (!p.pending_approvals.some((a) => String(a.id) === id)) {
+          approvalUncertain.delete(id);
+        }
+      }
+    }
+    budget = b; week = w; today = d; auditRows = a;
     if (s && s.now) { const n = Date.parse(s.now); if (!isNaN(n)) serverSkewMs = n - Date.now(); }
     render();
-  } catch (e) { if (e.message !== "auth") toast(t("failed")); }
+    return Boolean(approvalStatusValid);
+  } catch (e) {
+    if (sequence === refreshSequence && e.message !== "auth") {
+      toast(t("failed"));
+    }
+    return false;
+  }
 }
 
 /* ---------------- events */
@@ -545,11 +676,67 @@ document.addEventListener("click", async (ev) => {
     return refresh();
   }
   if (el.dataset.answer) {
-    el.disabled = true;
-    const r = await api(`/api/approvals/${encodeURIComponent(el.dataset.id)}/${el.dataset.answer === "yes" ? "confirm" : "decline"}`, { method: "POST", body: "{}" }).catch(() => ({}));
-    if (r.message || r.reply || r.error) toast(r.message || r.reply || r.error);
-    $("#sheet").dataset.sig = "";
-    return refresh();
+    const id = String(el.dataset.id);
+    const answer = el.dataset.answer;
+
+    if (answer !== "yes" && answer !== "no") return;
+    if (approvalInFlight.has(id) || approvalUncertain.has(id)) return;
+
+    const approval = ((pro && pro.pending_approvals) || [])
+      .find((a) => String(a.id) === id);
+
+    if (!approval) {
+      toast(t("askUncertain"));
+      return refresh();
+    }
+
+    const deadline = approvalDeadline(approval);
+
+    if (deadline.state !== "active") {
+      toast(t(deadline.state === "expired" ? "askExpired" : "askInvalid"));
+      renderSheet();
+      return;
+    }
+
+    approvalInFlight.add(id);
+    renderSheet();
+
+    try {
+      const r = await api(
+        `/api/approvals/${encodeURIComponent(id)}/${answer === "yes" ? "confirm" : "decline"}`,
+        { method: "POST", body: "{}" }
+      );
+
+      if (r && r.expired === true) {
+        toast(t("askExpired"), 6500);
+      } else if (r && r.audit_blocked === true) {
+        toast(r.error || t("askAuditBlocked"), 6500);
+      } else if (r && r.blocked === true) {
+        toast(r.reason
+          ? t("askBlockedReason")(r.reason)
+          : t("askBlocked"), 6500);
+      } else if (r && r.error) {
+        toast(r.error, 6500);
+      } else if (r && r.ok === true) {
+        toast(answer === "yes" ? t("askApproved") : t("askDeclined"));
+      } else {
+        toast(t("askUncertain"), 6500);
+      }
+    } catch (e) {
+      if (e.message !== "auth") {
+        toast(t("askUncertain"), 6500);
+      }
+    } finally {
+      approvalUncertain.add(id);
+      try {
+        await refresh();
+      } finally {
+        approvalInFlight.delete(id);
+        renderSheet();
+      }
+    }
+
+    return;
   }
   if (el.dataset.press) {
     const r = await api("/api/demo/press", { method: "POST", body: JSON.stringify({ device_id: el.dataset.press, on: true }) }).catch(() => ({}));
