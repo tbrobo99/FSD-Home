@@ -657,3 +657,448 @@ test("Clearing approval results empties the list", () => {
 
   assert.equal(getApprovalResults(h).length, 0);
 });
+
+// Compact approval UI: grouping and display data.
+function createCompactHarness() {
+  const ctx = vm.createContext({
+    actName: (kind) => ({
+      stop_dryer: "Stop the dryer",
+      preheat_cooktop: "Preheat the cooktop",
+      pause_washer: "Pause the wash"
+    })[kind] || kind
+  });
+
+  const uiStart = source.indexOf("const APPROVAL_UI =");
+  const uiEnd = source.indexOf("const SAVE_KIND", uiStart);
+
+  assert.ok(uiStart >= 0 && uiEnd > uiStart);
+  vm.runInContext(source.slice(uiStart, uiEnd), ctx);
+
+  const start = source.indexOf("function groupApprovals(");
+  const end = source.indexOf("function approvalCardHtml(", start);
+
+  assert.ok(start >= 0 && end > start);
+  vm.runInContext(source.slice(start, end), ctx);
+
+  return ctx;
+}
+
+const compact = createCompactHarness();
+
+test("compact UI groups approvals with the same risk", () => {
+  const groups = compact.groupApprovals([
+    { id: "a", risk_kind: "thermal" },
+    { id: "b", risk_kind: "thermal" }
+  ]);
+
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0].approvals.length, 2);
+});
+
+test("compact UI separates different risk types", () => {
+  const groups = compact.groupApprovals([
+    { id: "a", risk_kind: "thermal" },
+    { id: "b", risk_kind: "energy" },
+    { id: "c", risk_kind: "thermal" }
+  ]);
+
+  assert.equal(groups.length, 2);
+  assert.equal(groups[0].kind, "thermal");
+  assert.equal(groups[1].kind, "energy");
+  assert.equal(groups[0].approvals[1].id, "c");
+});
+
+test("compact UI handles missing risk type", () => {
+  const groups = compact.groupApprovals([{ id: "a" }]);
+  assert.equal(groups[0].kind, "unknown");
+});
+
+test("compact UI handles an empty approval list", () => {
+  assert.equal(compact.groupApprovals([]).length, 0);
+});
+
+test("compact UI accepts valid risk scores", () => {
+  for (const score of [0, 30, 50, 83.5, 100]) {
+    assert.equal(compact.validApprovalScore(score), score);
+  }
+});
+
+test("compact UI rejects invalid risk scores", () => {
+  for (const score of [
+    null, undefined, -1, 101, NaN, Infinity, "83"
+  ]) {
+    assert.equal(compact.validApprovalScore(score), null);
+  }
+});
+
+test("dryer approval includes manual restart warning", () => {
+  const data = compact.approvalCardData({
+    action_kind: "stop_dryer"
+  });
+
+  assert.equal(data.approve, "Stop dryer");
+  assert.equal(data.icon, "dryer");
+  assert.match(data.warning, /restart/i);
+});
+
+test("cooktop approval includes heating safety warning", () => {
+  const data = compact.approvalCardData({
+    action_kind: "preheat_cooktop"
+  });
+
+  assert.equal(data.approve, "Turn on cooktop");
+  assert.match(data.warning, /heating starts now/i);
+  assert.match(data.warning, /ensure safety/i);
+  assert.match(data.warning, /stay nearby/i);
+});
+
+test("washer approval includes manual restart warning", () => {
+  const data = compact.approvalCardData({
+    action_kind: "pause_washer"
+  });
+
+  assert.equal(data.approve, "Pause wash");
+  assert.match(data.warning, /restart/i);
+});
+
+test("compact UI preserves backend recommendation evidence", () => {
+  const data = compact.approvalCardData({
+    action_kind: "stop_dryer",
+    risk_score: 83.5,
+    actions: [{
+      device_name: "Balcony Dryer",
+      reason: "Kitchen temperature is 28.0°C"
+    }]
+  });
+
+  assert.equal(data.device, "Balcony Dryer");
+  assert.equal(data.reason, "Kitchen temperature is 28.0°C");
+  assert.equal(data.score, 83.5);
+});
+
+test("compact UI does not invent missing evidence", () => {
+  const data = compact.approvalCardData({
+    action_kind: "stop_dryer"
+  });
+
+  assert.equal(data.reason, "");
+  assert.equal(data.score, null);
+});
+
+test("compact UI handles unknown action types", () => {
+  const data = compact.approvalCardData({
+    action_kind: "unknown_action",
+    question: "Review this request?"
+  });
+
+  assert.equal(data.title, "Review this request?");
+  assert.equal(data.approve, "Approve");
+  assert.equal(data.icon, "default");
+});
+
+// Compact approval HTML rendering.
+const htmlStart = source.indexOf("function approvalCardHtml(");
+const htmlEnd = source.indexOf(
+  "function updateApprovalRiskContext(", htmlStart
+);
+
+assert.ok(htmlStart >= 0 && htmlEnd > htmlStart);
+
+compact.esc = (value) => String(value).replace(
+  /[&<>"']/g,
+  (c) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;"
+  })[c]
+);
+
+compact.ico = (id) => `<svg><use href="#${id}"/></svg>`;
+
+compact.t = (key) => key === "rk" ? {
+  thermal: "The kitchen is getting too hot",
+  energy: "The house is drawing a lot of power"
+} : key;
+
+vm.runInContext(
+  source.slice(htmlStart, htmlEnd), compact
+);
+
+test("approval HTML preserves individual approval ID", () => {
+  const html = compact.approvalCardHtml({
+    id: "approval_a",
+    action_kind: "stop_dryer"
+  });
+
+  assert.match(html, /data-approval-id="approval_a"/);
+  assert.equal(
+    (html.match(/data-id="approval_a"/g) || []).length,
+    2
+  );
+});
+
+test("approval HTML contains separate answer buttons", () => {
+  const html = compact.approvalCardHtml({
+    id: "approval_a",
+    action_kind: "stop_dryer"
+  });
+
+  assert.match(html, /data-answer="yes"/);
+  assert.match(html, /data-answer="no"/);
+  assert.match(html, /Decline/);
+  assert.match(html, /Stop dryer/);
+});
+
+test("approval HTML keeps safety warning outside details", () => {
+  const html = compact.approvalCardHtml({
+    id: "approval_a",
+    action_kind: "preheat_cooktop"
+  });
+
+  const warningIndex = html.indexOf(
+    "Heating starts now. Ensure safety and stay nearby."
+  );
+  const detailsIndex = html.indexOf("<details");
+
+  assert.ok(warningIndex >= 0);
+  assert.ok(detailsIndex >= 0);
+  assert.ok(warningIndex < detailsIndex);
+});
+
+test("approval HTML includes expandable evidence", () => {
+  const html = compact.approvalCardHtml({
+    id: "approval_a",
+    action_kind: "stop_dryer",
+    risk_score: 83,
+    actions: [{ reason: "Kitchen at 28°C" }]
+  });
+
+  assert.match(html, /<details/);
+  assert.match(html, /Why this action/);
+  assert.match(html, /Kitchen at 28°C/);
+  assert.match(html, /Risk score when proposed: 83\/100/);
+});
+
+test("approval HTML escapes recommendation evidence", () => {
+  const html = compact.approvalCardHtml({
+    id: "approval_a",
+    action_kind: "stop_dryer",
+    actions: [{ reason: "<script>alert(1)</script>" }]
+  });
+
+  assert.ok(!html.includes("<script>"));
+  assert.match(html, /&lt;script&gt;/);
+});
+
+test("approval HTML displays missing evidence safely", () => {
+  const html = compact.approvalCardHtml({
+    id: "approval_a",
+    action_kind: "pause_washer"
+  });
+
+  assert.match(html, /evidence is unavailable/);
+  assert.ok(!html.includes("Risk score when proposed"));
+});
+
+test("approval HTML uses the correct device icon", () => {
+  for (const [action, icon] of [
+    ["stop_dryer", "i-dryer"],
+    ["preheat_cooktop", "i-cooktop"],
+    ["pause_washer", "i-washer"]
+  ]) {
+    const html = compact.approvalCardHtml({
+      id: "approval_a",
+      action_kind: action
+    });
+
+    assert.ok(html.includes(`href="#${icon}"`));
+  }
+});
+
+test("approval group HTML preserves separate requests", () => {
+  const html = compact.approvalGroupHtml({
+    kind: "thermal",
+    approvals: [
+      { id: "a", action_kind: "stop_dryer" },
+      { id: "b", action_kind: "preheat_cooktop" }
+    ]
+  });
+
+  assert.match(html, /data-risk-score="thermal"/);
+  assert.match(html, /2 requests/);
+  assert.match(html, /data-approval-id="a"/);
+  assert.match(html, /data-approval-id="b"/);
+});
+
+// Compact approval UI: live risk context.
+function createRiskContextHarness(risks, fresh = true) {
+  function element(dataset = {}) {
+    return {
+      dataset,
+      textContent: "",
+      className: "",
+      children: [],
+      attributes: {},
+      setAttribute(name, value) {
+        this.attributes[name] = value;
+      },
+      replaceChildren(...children) {
+        this.children = children;
+      }
+    };
+  }
+
+  const kinds = ["thermal", "energy"];
+
+  const scores = kinds.map(
+    kind => element({ riskScore: kind })
+  );
+
+  const contexts = kinds.map(
+    kind => element({ riskContext: kind })
+  );
+
+  const sheet = {
+    querySelectorAll(selector) {
+      if (selector === "[data-risk-score]") return scores;
+      if (selector === "[data-risk-context]") return contexts;
+      return [];
+    }
+  };
+
+  const ctx = vm.createContext({
+    pro: {
+      risks,
+      appliances: { dryer: { power: true } }
+    },
+    approvalStatusFresh: () => fresh,
+    validApprovalScore: compact.validApprovalScore,
+    document: {
+      createElement: () => element()
+    }
+  });
+
+  const start = source.indexOf(
+    "function updateApprovalRiskContext("
+  );
+  const end = source.indexOf(
+    "function renderSheet()", start
+  );
+
+  assert.ok(start >= 0 && end > start);
+  vm.runInContext(source.slice(start, end), ctx);
+
+  function update() {
+    ctx.updateApprovalRiskContext(
+      sheet,
+      kinds.map(kind => ({ kind }))
+    );
+  }
+
+  update();
+
+  return { ctx, scores, contexts, update };
+}
+
+test("live context displays current risk scores", () => {
+  const h = createRiskContextHarness({
+    thermal: { score: 83.4 },
+    energy: { score: 42 }
+  });
+
+  assert.equal(h.scores[0].textContent, "83");
+  assert.equal(h.scores[1].textContent, "42");
+});
+
+test("live context uses correct risk levels", () => {
+  const h = createRiskContextHarness({
+    thermal: { score: 83 },
+    energy: { score: 42 }
+  });
+
+  assert.equal(h.scores[0].dataset.level, "danger");
+  assert.equal(h.scores[1].dataset.level, "warn");
+});
+
+test("live context handles low risk scores", () => {
+  const h = createRiskContextHarness({
+    thermal: { score: 15 }
+  });
+
+  assert.equal(h.scores[0].dataset.level, "calm");
+});
+
+test("live context hides stale risk information", () => {
+  const h = createRiskContextHarness({
+    thermal: {
+      score: 83,
+      drivers: { kitchen_temp: 28 }
+    }
+  }, false);
+
+  assert.equal(h.scores[0].textContent, "--");
+  assert.equal(h.scores[0].dataset.level, "unknown");
+  assert.equal(h.contexts[0].children.length, 1);
+});
+
+test("live context does not invent missing scores", () => {
+  const h = createRiskContextHarness({});
+
+  assert.equal(h.scores[0].textContent, "--");
+  assert.equal(h.scores[1].textContent, "--");
+});
+
+test("live context separates thermal and energy drivers", () => {
+  const h = createRiskContextHarness({
+    thermal: {
+      score: 83,
+      drivers: {
+        kitchen_temp: 28,
+        cooking_scheduled_in_min: 20
+      }
+    },
+    energy: {
+      score: 65,
+      drivers: { total_load_w: 3200 }
+    }
+  });
+
+  const thermal = h.contexts[0].children
+    .map(x => x.textContent).join(" ");
+
+  const energy = h.contexts[1].children
+    .map(x => x.textContent).join(" ");
+
+  assert.match(thermal, /Kitchen 28.0/);
+  assert.match(thermal, /Dryer running/);
+  assert.match(thermal, /Cooking in 20 min/);
+  assert.match(energy, /3.2 kW now/);
+
+  assert.ok(!energy.includes("Dryer running"));
+  assert.ok(!thermal.includes("3.2 kW now"));
+});
+
+test("live context updates when risk scores change", () => {
+  const h = createRiskContextHarness({
+    thermal: { score: 83 }
+  });
+
+  h.ctx.pro.risks.thermal.score = 25;
+  h.update();
+
+  assert.equal(h.scores[0].textContent, "25");
+  assert.equal(h.scores[0].dataset.level, "calm");
+});
+
+test("live context includes accessible risk score labels", () => {
+  const h = createRiskContextHarness({
+    thermal: { score: 83 }
+  });
+
+  assert.equal(
+    h.scores[0].attributes["aria-label"],
+    "Current risk score 83 out of 100"
+  );
+});

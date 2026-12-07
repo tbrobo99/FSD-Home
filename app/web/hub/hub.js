@@ -229,6 +229,28 @@ const ACTION = {
   cool_room: ["Cool the room gently", "Room cooling gently to 26°"], eco_ac: ["Raise the AC 2°", "AC raised 2° to save power"],
   pause_washer: ["Pause the wash", "Wash paused — restart it after the peak"],
 };
+/* Compact Level 2 approval presentation. */
+const APPROVAL_UI = {
+  stop_dryer: {
+    icon: "dryer",
+    approve: "Stop dryer",
+    purpose: "Reduce heat",
+    warning: "Restart the dryer manually."
+  },
+  preheat_cooktop: {
+    icon: "cooktop",
+    approve: "Turn on cooktop",
+    purpose: "Prepare for cooking",
+    warning: "Heating starts now. Ensure safety and stay nearby."
+  },
+  pause_washer: {
+    icon: "washer",
+    approve: "Pause wash",
+    purpose: "Reduce peak-hour power use",
+    warning: "Restart manually after peak hours."
+  }
+};
+
 const SAVE_KIND = { eco_ac: "AC raised at peak", cooktop_auto_off: "Cooktop auto-off", ventilate_washer: "Washer aired (no tub clean)",
   pause_washer: "Wash moved off peak", stop_dryer: "Dryer paused while cooking" };
 const REGIONS = [["KR", "Korea"], ["US", "United States (average)"], ["US-AZ", "Arizona"], ["US-CA", "California"],
@@ -591,6 +613,218 @@ function viewMenu() {
 }
 
 /* ---------------- ask sheet (Level 2 approvals) */
+/* Keep each approval associated with its own risk. */
+function groupApprovals(list) {
+  const groups = new Map();
+
+  for (const approval of list) {
+    const kind = approval.risk_kind || "unknown";
+
+    if (!groups.has(kind)) {
+      groups.set(kind, []);
+    }
+
+    groups.get(kind).push(approval);
+  }
+
+  return Array.from(groups, ([kind, approvals]) => ({
+    kind,
+    approvals
+  }));
+}
+
+/* Validate scores before displaying risk information. */
+function validApprovalScore(value) {
+  return typeof value === "number" &&
+    Number.isFinite(value) &&
+    value >= 0 && value <= 100
+      ? value
+      : null;
+}
+
+/* Build display data without changing the approval itself. */
+function approvalCardData(approval) {
+  const kind = approval.action_kind || "";
+  const ui = Object.prototype.hasOwnProperty.call(
+    APPROVAL_UI, kind
+  ) ? APPROVAL_UI[kind] : {};
+  const candidate = Array.isArray(approval.actions)
+    ? approval.actions[0] || {}
+    : {};
+
+  return {
+    title: ui.approve
+      ? actName(kind)
+      : approval.question || approval.summary ||
+        "Approval request",
+    icon: ui.icon || "default",
+    approve: ui.approve || "Approve",
+    purpose: ui.purpose || "",
+    warning: ui.warning || "",
+    device: candidate.device_name || "",
+    reason: typeof candidate.reason === "string"
+      ? candidate.reason.trim()
+      : "",
+    score: validApprovalScore(approval.risk_score)
+  };
+}
+
+/* Render one approval without changing its safety checks. */
+function approvalCardHtml(approval) {
+  const data = approvalCardData(approval);
+
+  return `<div class="ask compact-ask"
+      data-approval-id="${esc(approval.id)}">
+
+    <div class="approval-action-heading">
+      <span class="approval-device-icon"
+        data-device="${esc(data.icon)}"
+        aria-hidden="true">${ico(
+          ({
+            dryer: "i-dryer",
+            cooktop: "i-cooktop",
+            washer: "i-washer"
+          })[data.icon] || "i-devices"
+        )}</span>
+      <div>
+        <b>${esc(data.title)}</b>
+        <div class="approval-action-meta">
+          ${[data.device, data.purpose]
+            .filter(Boolean).map(esc).join(" · ")}
+        </div>
+      </div>
+    </div>
+
+    ${data.warning
+      ? `<div class="approval-warning">${esc(data.warning)}</div>`
+      : ""}
+
+    <div class="approval-detail-row">
+    <details class="approval-details">
+      <summary aria-label="Why this action?">Why?</summary>
+      <p>${esc(data.reason ||
+        "Detailed recommendation evidence is unavailable.")}</p>
+      ${data.score !== null
+        ? `<p>Risk score when proposed: ${esc(data.score)}/100</p>`
+        : ""}
+    </details>
+
+    <span class="tiny faint ask-status"></span>
+    </div>
+
+    <div class="ask-btns">
+      <button type="button" data-answer="no"
+        data-id="${esc(approval.id)}">Decline</button>
+      <button type="button" class="yes" data-answer="yes"
+        data-id="${esc(approval.id)}">${esc(data.approve)}</button>
+    </div>
+  </div>`;
+}
+
+function approvalGroupHtml(group) {
+  const title = Object.prototype.hasOwnProperty.call(
+    t("rk"), group.kind
+  ) ? t("rk")[group.kind] : "Other approval requests";
+
+  const count = group.approvals.length;
+
+  return `<section class="approval-group">
+    <div class="approval-group-heading">
+      <div class="approval-risk-score"
+        data-risk-score="${esc(group.kind)}">--</div>
+      <div>
+        <h3>${esc(title)}</h3>
+        <span class="tiny muted">
+          ${count} ${count === 1 ? "request" : "requests"}
+        </span>
+      </div>
+    </div>
+    <div class="approval-risk-context"
+      data-risk-context="${esc(group.kind)}"></div>
+    ${group.approvals.map(approvalCardHtml).join("")}
+  </section>`;
+}
+
+/* Update live risk information without rebuilding cards. */
+function updateApprovalRiskContext(sheet, groups) {
+  const fresh = approvalStatusFresh();
+  const risks = (pro && pro.risks) || {};
+
+  for (const group of groups) {
+    const risk = risks[group.kind] || {};
+    const score = fresh
+      ? validApprovalScore(risk.score)
+      : null;
+
+    const scoreElement = Array.from(
+      sheet.querySelectorAll("[data-risk-score]")
+    ).find((el) => el.dataset.riskScore === group.kind);
+
+    if (scoreElement) {
+      scoreElement.textContent =
+        score === null ? "--" : String(Math.round(score));
+
+      scoreElement.dataset.level =
+        score === null ? "unknown" :
+        score >= 50 ? "danger" :
+        score >= 30 ? "warn" : "calm";
+
+      scoreElement.setAttribute(
+        "aria-label",
+        score === null
+          ? "Current risk score unavailable"
+          : `Current risk score ${Math.round(score)} out of 100`
+      );
+    }
+
+    const contextElement = Array.from(
+      sheet.querySelectorAll("[data-risk-context]")
+    ).find((el) => el.dataset.riskContext === group.kind);
+
+    if (!contextElement) continue;
+
+    const drivers = risk.drivers || {};
+    const tags = [];
+
+    if (fresh && group.kind === "thermal") {
+      if (Number.isFinite(drivers.kitchen_temp)) {
+        tags.push(`Kitchen ${drivers.kitchen_temp.toFixed(1)}°C`);
+      }
+
+      if (((pro.appliances || {}).dryer || {}).power === true) {
+        tags.push("Dryer running");
+      }
+
+      if (Number.isFinite(drivers.cooking_scheduled_in_min)) {
+        tags.push(`Cooking in ${drivers.cooking_scheduled_in_min} min`);
+      }
+    }
+
+    if (fresh && group.kind === "energy") {
+      if (Number.isFinite(drivers.total_load_w)) {
+        tags.push(`${(drivers.total_load_w / 1000).toFixed(1)} kW now`);
+      }
+    }
+
+    const label = document.createElement("span");
+    label.className = "approval-context-label";
+    label.textContent = score === null
+      ? "Current risk unavailable"
+      : "Current risk score / 100";
+
+    const elements = [label];
+
+    for (const tag of tags) {
+      const element = document.createElement("span");
+      element.className = "approval-context-tag";
+      element.textContent = tag;
+      elements.push(element);
+    }
+
+    contextElement.replaceChildren(...elements);
+  }
+}
+
 function renderSheet() {
   const list = (pro && pro.pending_approvals) || [];
   const sheet = $("#sheet"), scrim = $("#scrim");
@@ -602,34 +836,27 @@ function renderSheet() {
     return;
   }
 
+  const groups = groupApprovals(list);
+
   const sig = JSON.stringify(list.map((a) => [
-    a.id, a.risk_kind, a.action_kind, a.question, a.expires_at
+    a.id, a.risk_kind, a.action_kind, a.question,
+    a.summary, a.expires_at, a.risk_score, a.actions
   ]));
 
   if (sheet.dataset.sig !== sig) {
     sheet.dataset.sig = sig;
-    const rk = list[0].risk_kind;
-    const dr = ((pro.risks || {})[rk] || {}).drivers || {};
-    const tg = t("tg");
-    const tags = [];
-
-    if (dr.kitchen_temp != null) tags.push(tg.kitchen(Math.round(dr.kitchen_temp * 10) / 10));
-    if (((pro.appliances || {}).dryer || {}).power) tags.push(tg.dryer);
-    if (dr.cooking_scheduled_in_min != null) tags.push(tg.cook(dr.cooking_scheduled_in_min));
-    if (dr.total_load_w != null) tags.push(tg.load((dr.total_load_w / 1000).toFixed(1)));
 
     sheet.innerHTML = `<i class="grab"></i>
-      <h3>${esc(t("rk")[rk] || t("askTitle"))}</h3>
-      <div class="tags">${tags.map((x) => `<span>${esc(x)}</span>`).join("")}</div>
-      ${list.map((a) => `<div class="ask" data-approval-id="${esc(a.id)}">
-        <b>${esc(t("q")[a.action_kind] || a.question)}</b>
-        <div class="ask-btns">
-          <button type="button" data-answer="no" data-id="${esc(a.id)}">${t("askNo")}</button>
-          <button type="button" class="yes" data-answer="yes" data-id="${esc(a.id)}">${t("askYes")}</button>
-        </div>
-        <span class="tiny faint ask-status"></span>
-      </div>`).join("")}`;
+      <div class="approval-sheet-heading">
+        <h2>Approval required</h2>
+        <span class="small muted">
+          ${list.length} ${list.length === 1 ? "request" : "requests"}
+        </span>
+      </div>
+      ${groups.map(approvalGroupHtml).join("")}`;
   }
+
+  updateApprovalRiskContext(sheet, groups);
 
   sheet.querySelectorAll("[data-approval-id]").forEach((row) => {
     const a = list.find((item) => String(item.id) === row.dataset.approvalId);

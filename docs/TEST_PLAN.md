@@ -242,3 +242,117 @@ Observed results:
 - Real appliance execution and AWS deployment were not tested.
 - Intent and simulated-week evaluations were not rerun.
 - GitHub Actions integration remains pending.
+
+## Level 2 Compact Approval UI and Recommendation Evidence
+
+Date: 2026-12-07
+
+### Design Objectives
+
+- Reduce cognitive load and approval fatigue.
+- Present essential information at a glance.
+- Minimize unnecessary text and scrolling.
+- Preserve individual approval decisions and safety warnings.
+- Apply progressive disclosure to recommendation evidence.
+
+### UI Improvements
+
+- Group approval requests by risk type.
+- Display current risk scores and relevant context tags.
+- Use device-specific icons and action-specific buttons.
+- Combine device names and recommendation purposes.
+- Display essential safety warnings outside expandable details.
+- Provide expandable recommendation evidence.
+- Distinguish current risk scores from scores when proposed.
+- Place countdowns alongside collapsed evidence controls.
+- Reduce card spacing and unnecessary text.
+- Maintain existing font sizes and button touch targets.
+- Preserve individual approval deadlines and safety checks.
+- Update browser asset cache versions.
+
+### Backend Improvements
+
+- Include candidate recommendation reasons in serialized data.
+- Preserve recommendation evidence in approval requests.
+- Preserve empty reasons without inventing evidence.
+- Keep existing approval authorization logic unchanged.
+
+### Automated Verification
+
+Run:
+
+    node --check app/web/hub/hub.js
+    node --test tests/test_approval_ui.cjs
+    python -m unittest discover -s tests -v
+
+| Test category | Passed | Failed |
+|---|---:|---:|
+| Existing approval UI safety tests | 23 | 0 |
+| Connection safety tests | 10 | 0 |
+| Approval result feedback tests | 10 | 0 |
+| Compact approval data tests | 12 | 0 |
+| Compact approval HTML tests | 8 | 0 |
+| Live risk context tests | 8 | 0 |
+| Existing Python regression suite | 509 | 0 |
+| Approval evidence tests | 3 | 0 |
+| Total | 583 | 0 |
+
+Environment:
+- Windows 11
+- Python 3.13.17
+- Node.js 24.21.0
+
+Final test runtimes:
+- Python: 137.839 seconds.
+- JavaScript: 250.9979 milliseconds.
+
+### Manual Browser Verification
+
+Environment: local mock simulator, oven scenario,
+LLM disabled, no real LG device connection.
+
+Observed results:
+- Multiple approval requests were grouped by risk type.
+- Current risk scores and context tags displayed correctly.
+- Device-specific icons and action labels displayed correctly.
+- Essential safety warnings remained visible.
+- Backend recommendation evidence displayed correctly.
+- Risk scores when proposed displayed correctly.
+- Individual countdowns updated correctly.
+- Expanded evidence remained open during periodic updates.
+- Collapsing evidence reduced the card height.
+- Individual approval and decline actions worked correctly.
+- Approval and decline result cards displayed correctly.
+- Expired requests disappeared after the waiting period.
+- Compact layout reduced unnecessary text and scrolling.
+- Final browser verification checklist: 6 of 6 passed.
+
+### Design Iteration
+
+The initial compact layout was reviewed in the browser.
+Although the information was understandable, individual
+approval cards occupied too much vertical space.
+
+A second iteration combined related information, shortened
+nonessential text, and placed evidence controls and countdowns
+on the same row when space allowed.
+
+The revised layout improved visibility of multiple requests
+while preserving essential safety information, readable text,
+and individual approval controls.
+
+### Verification Limitations
+
+- JavaScript tests use mocked API responses and UI dependencies.
+- Card height reduction was not quantitatively measured.
+- Scrolling may still be required on smaller screens.
+- Usability improvements were not validated with external users.
+- Recommendation evidence reflects conditions when proposed.
+- Estimated appliance values are based on policy rules,
+  not independent physical measurements.
+- Connection interruption was not manually tested.
+- Exact deadline-transition button disabling was not observed.
+- Real appliance execution and AWS deployment were not tested.
+- Intent and simulated-week evaluations were not rerun.
+- Formal accessibility verification remains pending.
+- GitHub Actions integration remains pending.

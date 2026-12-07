@@ -1251,7 +1251,8 @@ def _cooking_starts_in_min(snap: dict, now: datetime | None = None) -> float | N
 
 def _candidate_dict(c) -> dict:
     return {"kind": c.kind, "device_id": c.device_id, "device_name": c.device_name,
-            "actions": c.actions, "label": c.label, "done": c.done}
+            "actions": c.actions, "label": c.label, "done": c.done,
+            "reason": c.reason}
 
 
 _AC_ROOMS = {"ac_living": "Living Room", "ac_bedroom": "Bedroom",
