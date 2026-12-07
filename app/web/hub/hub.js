@@ -701,7 +701,7 @@ function approvalCardHtml(approval) {
 
     <div class="approval-detail-row">
     <details class="approval-details">
-      <summary aria-label="Why this action?">Why?</summary>
+      <summary aria-label="Why? ${esc(data.title)}">Why?</summary>
       <p>${esc(data.reason ||
         "Detailed recommendation evidence is unavailable.")}</p>
       ${data.score !== null
@@ -714,8 +714,10 @@ function approvalCardHtml(approval) {
 
     <div class="ask-btns">
       <button type="button" data-answer="no"
+        aria-label="Decline: ${esc(data.title)}"
         data-id="${esc(approval.id)}">Decline</button>
       <button type="button" class="yes" data-answer="yes"
+        aria-label="${esc([data.approve, data.device].filter(Boolean).join(" — "))}"
         data-id="${esc(approval.id)}">${esc(data.approve)}</button>
     </div>
   </div>`;
@@ -756,6 +758,18 @@ function updateApprovalRiskContext(sheet, groups) {
       ? validApprovalScore(risk.score)
       : null;
 
+    const level =
+      score === null ? "unknown" :
+      score >= 50 ? "danger" :
+      score >= 30 ? "warn" : "calm";
+
+    const levelLabel = {
+      danger: "High",
+      warn: "Moderate",
+      calm: "Low",
+      unknown: "Unavailable"
+    }[level];
+
     const scoreElement = Array.from(
       sheet.querySelectorAll("[data-risk-score]")
     ).find((el) => el.dataset.riskScore === group.kind);
@@ -764,16 +778,13 @@ function updateApprovalRiskContext(sheet, groups) {
       scoreElement.textContent =
         score === null ? "--" : String(Math.round(score));
 
-      scoreElement.dataset.level =
-        score === null ? "unknown" :
-        score >= 50 ? "danger" :
-        score >= 30 ? "warn" : "calm";
+      scoreElement.dataset.level = level;
 
       scoreElement.setAttribute(
         "aria-label",
         score === null
           ? "Current risk score unavailable"
-          : `Current risk score ${Math.round(score)} out of 100`
+          : `Current risk score ${Math.round(score)} out of 100. ${levelLabel} risk.`
       );
     }
 
@@ -810,7 +821,7 @@ function updateApprovalRiskContext(sheet, groups) {
     label.className = "approval-context-label";
     label.textContent = score === null
       ? "Current risk unavailable"
-      : "Current risk score / 100";
+      : `Current risk score / 100 · ${levelLabel}`;
 
     const elements = [label];
 
@@ -825,14 +836,117 @@ function updateApprovalRiskContext(sheet, groups) {
   }
 }
 
+/* Preserve keyboard focus within the non-modal approval sheet. */
+function captureApprovalFocus(sheet) {
+  const active = document.activeElement;
+
+  if (!active || !sheet.contains(active)) return null;
+
+  const row = active.closest("[data-approval-id]");
+
+  if (!row) return { type: "sheet" };
+
+  return {
+    type: active.matches("button[data-answer]")
+      ? "answer"
+      : active.matches("summary")
+        ? "details"
+        : "sheet",
+    id: row.dataset.approvalId,
+    answer: active.dataset.answer
+  };
+}
+
+function restoreApprovalFocus(sheet, saved) {
+  if (!saved) return;
+
+  if (sheet.hidden) {
+    const currentTab = document.querySelector(
+      ".tabbar button.on"
+    );
+
+    if (currentTab) currentTab.focus();
+    return;
+  }
+
+  const row = Array.from(
+    sheet.querySelectorAll("[data-approval-id]")
+  ).find((el) => el.dataset.approvalId === saved.id);
+
+  let target = null;
+
+  if (row && saved.type === "answer") {
+    target = Array.from(
+      row.querySelectorAll("button[data-answer]")
+    ).find((button) =>
+      button.dataset.answer === saved.answer &&
+      !button.disabled
+    );
+  } else if (row && saved.type === "details") {
+    target = row.querySelector("summary");
+  }
+
+  (target || sheet).focus();
+}
+
+/* Announce meaningful approval state changes without reading every countdown tick. */
+const approvalAnnouncementStates = new Map();
+
+function updateApprovalAnnouncements(list, states) {
+  const region = document.getElementById("approvalAnnouncements");
+  if (!region) return;
+
+  const messages = [];
+  const pendingIds = new Set(list.map((a) => String(a.id)));
+
+  for (const id of approvalAnnouncementStates.keys()) {
+    if (!pendingIds.has(id)) {
+      approvalAnnouncementStates.delete(id);
+    }
+  }
+
+  for (const approval of list) {
+    const id = String(approval.id);
+    const state = states.get(id);
+    const previous = approvalAnnouncementStates.get(id);
+
+    if (!state || state === previous) continue;
+
+    approvalAnnouncementStates.set(id, state);
+
+    const title = approvalCardData(approval).title;
+
+    if (state === "active") {
+      if (previous === "askConnectionLost" ||
+          previous === "askStatusStale") {
+        messages.push(`${title}: Approval status restored.`);
+      } else if (!previous) {
+        messages.push(`${title}: Approval required.`);
+      }
+    } else {
+      messages.push(`${title}: ${t(state)}`);
+    }
+  }
+
+  if (messages.length) {
+    region.textContent = messages.join(" ");
+  } else if (!list.length) {
+    region.textContent = "";
+  }
+}
+
 function renderSheet() {
   const list = (pro && pro.pending_approvals) || [];
   const sheet = $("#sheet"), scrim = $("#scrim");
+  const savedFocus = captureApprovalFocus(sheet);
+  const announcementStates = new Map();
 
   if (!list.length) {
     sheet.hidden = scrim.hidden = true;
     sheet.innerHTML = "";
     sheet.dataset.sig = "";
+    updateApprovalAnnouncements([], announcementStates);
+    restoreApprovalFocus(sheet, savedFocus);
     return;
   }
 
@@ -848,7 +962,7 @@ function renderSheet() {
 
     sheet.innerHTML = `<i class="grab"></i>
       <div class="approval-sheet-heading">
-        <h2>Approval required</h2>
+        <h2 id="approvalSheetTitle">Approval required</h2>
         <span class="small muted">
           ${list.length} ${list.length === 1 ? "request" : "requests"}
         </span>
@@ -874,6 +988,24 @@ function renderSheet() {
 
     const status = row.querySelector(".ask-status");
 
+    const announcementState = busy
+      ? "askProcessing"
+      : uncertain
+        ? "askUncertain"
+        : deadline.state === "invalid"
+          ? "askInvalid"
+          : deadline.state === "expired"
+            ? "askExpired"
+            : !fresh
+              ? (approvalStatusHealthy
+                ? "askStatusStale"
+                : "askConnectionLost")
+              : "active";
+
+    announcementStates.set(
+      String(a.id), announcementState
+    );
+
     if (busy) {
       status.textContent = t("askProcessing");
     } else if (uncertain) {
@@ -893,7 +1025,18 @@ function renderSheet() {
     }
   });
 
+  updateApprovalAnnouncements(list, announcementStates);
+
   sheet.hidden = scrim.hidden = false;
+
+  const active = document.activeElement;
+
+  if (savedFocus && (
+    !sheet.contains(active) ||
+    active.disabled
+  )) {
+    restoreApprovalFocus(sheet, savedFocus);
+  }
 }
 
 /* ---------------- main render */

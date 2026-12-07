@@ -876,7 +876,7 @@ test("approval HTML includes expandable evidence", () => {
   });
 
   assert.match(html, /<details/);
-  assert.match(html, /Why this action/);
+  assert.match(html, /aria-label="Why\? Stop the dryer"/);
   assert.match(html, /Kitchen at 28°C/);
   assert.match(html, /Risk score when proposed: 83\/100/);
 });
@@ -1099,6 +1099,586 @@ test("live context includes accessible risk score labels", () => {
 
   assert.equal(
     h.scores[0].attributes["aria-label"],
-    "Current risk score 83 out of 100"
+    "Current risk score 83 out of 100. High risk."
+  );
+});
+
+// Accessibility: risk levels and action labels.
+
+test("accessibility displays high risk as text", () => {
+  const h = createRiskContextHarness({
+    thermal: { score: 83 }
+  });
+
+  assert.match(
+    h.contexts[0].children[0].textContent,
+    /High/
+  );
+});
+
+test("accessibility displays moderate risk as text", () => {
+  const h = createRiskContextHarness({
+    thermal: { score: 42 }
+  });
+
+  assert.match(
+    h.contexts[0].children[0].textContent,
+    /Moderate/
+  );
+});
+
+test("accessibility displays low risk as text", () => {
+  const h = createRiskContextHarness({
+    thermal: { score: 15 }
+  });
+
+  assert.match(
+    h.contexts[0].children[0].textContent,
+    /Low/
+  );
+});
+
+test("accessibility identifies unavailable risk information", () => {
+  const h = createRiskContextHarness({
+    thermal: { score: 83 }
+  }, false);
+
+  assert.equal(
+    h.contexts[0].children[0].textContent,
+    "Current risk unavailable"
+  );
+
+  assert.equal(
+    h.scores[0].attributes["aria-label"],
+    "Current risk score unavailable"
+  );
+});
+
+test("accessibility preserves risk level thresholds", () => {
+  for (const [score, level, label] of [
+    [0, "calm", "Low"],
+    [29, "calm", "Low"],
+    [30, "warn", "Moderate"],
+    [49, "warn", "Moderate"],
+    [50, "danger", "High"],
+    [100, "danger", "High"]
+  ]) {
+    const h = createRiskContextHarness({
+      thermal: { score }
+    });
+
+    assert.equal(h.scores[0].dataset.level, level);
+
+    assert.ok(
+      h.contexts[0].children[0].textContent.includes(label)
+    );
+  }
+});
+
+test("accessibility provides action-specific button labels", () => {
+  const html = compact.approvalCardHtml({
+    id: "approval_a",
+    action_kind: "stop_dryer",
+    actions: [
+      { device_name: "Balcony Dryer" }
+    ]
+  });
+
+  assert.match(
+    html,
+    /aria-label="Decline: Stop the dryer"/
+  );
+
+  assert.match(
+    html,
+    /aria-label="Stop dryer — Balcony Dryer"/
+  );
+
+  assert.match(
+    html,
+    /aria-label="Why\? Stop the dryer"/
+  );
+});
+
+test("accessibility distinguishes individual approval actions", () => {
+  const html = compact.approvalGroupHtml({
+    kind: "thermal",
+    approvals: [
+      { id: "a", action_kind: "stop_dryer" },
+      { id: "b", action_kind: "preheat_cooktop" }
+    ]
+  });
+
+  assert.match(
+    html,
+    /aria-label="Decline: Stop the dryer"/
+  );
+
+  assert.match(
+    html,
+    /aria-label="Decline: Preheat the cooktop"/
+  );
+
+  assert.match(
+    html,
+    /aria-label="Why\? Stop the dryer"/
+  );
+
+  assert.match(
+    html,
+    /aria-label="Why\? Preheat the cooktop"/
+  );
+});
+
+// Accessibility: keyboard focus management.
+
+function createApprovalFocusHarness() {
+  const document = {
+    activeElement: null,
+    querySelector(selector) {
+      return selector === ".tabbar button.on"
+        ? currentTab : null;
+    }
+  };
+
+  function focusable(properties = {}) {
+    return {
+      disabled: false,
+      dataset: {},
+      ...properties,
+      focus() {
+        document.activeElement = this;
+      }
+    };
+  }
+
+  const currentTab = focusable();
+  const outside = focusable();
+
+  function createRow(id) {
+    const row = {
+      dataset: { approvalId: id }
+    };
+
+    function control(type, answer) {
+      return focusable({
+        dataset: { answer },
+        closest(selector) {
+          return selector === "[data-approval-id]"
+            ? row : null;
+        },
+        matches(selector) {
+          return selector === type;
+        }
+      });
+    }
+
+    row.yes = control("button[data-answer]", "yes");
+    row.no = control("button[data-answer]", "no");
+    row.details = control("summary");
+
+    row.querySelectorAll = selector =>
+      selector === "button[data-answer]"
+        ? [row.no, row.yes] : [];
+
+    row.querySelector = selector =>
+      selector === "summary" ? row.details : null;
+
+    return row;
+  }
+
+  const first = createRow("approval_a");
+  const second = createRow("approval_b");
+  const rows = [first, second];
+
+  const sheet = focusable({
+    hidden: false,
+
+    contains(element) {
+      return element === this ||
+        rows.some(row =>
+          [row.yes, row.no, row.details].includes(element)
+        );
+    },
+
+    querySelectorAll(selector) {
+      return selector === "[data-approval-id]"
+        ? rows : [];
+    },
+
+    closest() {
+      return null;
+    }
+  });
+
+  const ctx = vm.createContext({ document });
+
+  const start = source.indexOf(
+    "function captureApprovalFocus("
+  );
+
+  const end = source.indexOf(
+    "const approvalAnnouncementStates", start
+  );
+
+  assert.ok(start >= 0 && end > start);
+
+  vm.runInContext(source.slice(start, end), ctx);
+
+  return {
+    ctx, document, sheet, rows,
+    first, second, outside, currentTab,
+    createRow
+  };
+}
+
+test("focus capture ignores elements outside approval sheet", () => {
+  const h = createApprovalFocusHarness();
+
+  h.outside.focus();
+
+  const saved = h.ctx.captureApprovalFocus(h.sheet);
+
+  assert.equal(saved, null);
+
+  h.ctx.restoreApprovalFocus(h.sheet, saved);
+
+  assert.equal(h.document.activeElement, h.outside);
+});
+
+test("focus capture identifies the exact approval action", () => {
+  const h = createApprovalFocusHarness();
+
+  h.first.yes.focus();
+
+  const saved = h.ctx.captureApprovalFocus(h.sheet);
+
+  assert.equal(saved.type, "answer");
+  assert.equal(saved.id, "approval_a");
+  assert.equal(saved.answer, "yes");
+});
+
+test("focus restores the same action after card replacement", () => {
+  const h = createApprovalFocusHarness();
+
+  h.first.yes.focus();
+
+  const saved = h.ctx.captureApprovalFocus(h.sheet);
+
+  const replacement = h.createRow("approval_a");
+  h.rows[0] = replacement;
+
+  h.outside.focus();
+
+  h.ctx.restoreApprovalFocus(h.sheet, saved);
+
+  assert.equal(
+    h.document.activeElement,
+    replacement.yes
+  );
+});
+
+test("focus restores the decline button without selecting approve", () => {
+  const h = createApprovalFocusHarness();
+
+  h.first.no.focus();
+
+  const saved = h.ctx.captureApprovalFocus(h.sheet);
+
+  h.outside.focus();
+
+  h.ctx.restoreApprovalFocus(h.sheet, saved);
+
+  assert.equal(h.document.activeElement, h.first.no);
+});
+
+test("focus restores the recommendation details control", () => {
+  const h = createApprovalFocusHarness();
+
+  h.first.details.focus();
+
+  const saved = h.ctx.captureApprovalFocus(h.sheet);
+
+  h.outside.focus();
+
+  h.ctx.restoreApprovalFocus(h.sheet, saved);
+
+  assert.equal(
+    h.document.activeElement,
+    h.first.details
+  );
+});
+
+test("focus falls back to sheet when approval button is disabled", () => {
+  const h = createApprovalFocusHarness();
+
+  h.first.yes.focus();
+
+  const saved = h.ctx.captureApprovalFocus(h.sheet);
+
+  h.first.yes.disabled = true;
+
+  h.ctx.restoreApprovalFocus(h.sheet, saved);
+
+  assert.equal(h.document.activeElement, h.sheet);
+});
+
+test("focus never selects another approval when a request disappears", () => {
+  const h = createApprovalFocusHarness();
+
+  h.first.yes.focus();
+
+  const saved = h.ctx.captureApprovalFocus(h.sheet);
+
+  h.rows.shift();
+
+  h.ctx.restoreApprovalFocus(h.sheet, saved);
+
+  assert.equal(h.document.activeElement, h.sheet);
+
+  assert.notEqual(
+    h.document.activeElement,
+    h.second.yes
+  );
+});
+
+test("focus returns to current tab when approval sheet closes", () => {
+  const h = createApprovalFocusHarness();
+
+  h.first.yes.focus();
+
+  const saved = h.ctx.captureApprovalFocus(h.sheet);
+
+  h.sheet.hidden = true;
+  h.rows.length = 0;
+
+  h.ctx.restoreApprovalFocus(h.sheet, saved);
+
+  assert.equal(
+    h.document.activeElement,
+    h.currentTab
+  );
+});
+
+// Accessibility: approval state announcements.
+
+function createAnnouncementHarness() {
+  const messages = [];
+  let currentText = "";
+
+  const region = {
+    get textContent() {
+      return currentText;
+    },
+    set textContent(value) {
+      currentText = value;
+      messages.push(value);
+    }
+  };
+
+  const labels = {
+    askProcessing: "Processing your answer...",
+    askConnectionLost: "Connection unavailable.",
+    askStatusStale: "Approval status is outdated.",
+    askExpired: "This request has expired.",
+    askInvalid: "Invalid approval deadline.",
+    askUncertain: "Could not verify your answer."
+  };
+
+  const ctx = vm.createContext({
+    document: {
+      getElementById(id) {
+        return id === "approvalAnnouncements"
+          ? region : null;
+      }
+    },
+    approvalCardData: compact.approvalCardData,
+    t: key => labels[key] || key
+  });
+
+  const start = source.indexOf(
+    "const approvalAnnouncementStates"
+  );
+
+  const end = source.indexOf(
+    "function renderSheet()", start
+  );
+
+  assert.ok(start >= 0 && end > start);
+
+  vm.runInContext(source.slice(start, end), ctx);
+
+  const dryer = {
+    id: "approval_a",
+    action_kind: "stop_dryer"
+  };
+
+  const cooktop = {
+    id: "approval_b",
+    action_kind: "preheat_cooktop"
+  };
+
+  function update(list, states) {
+    ctx.updateApprovalAnnouncements(
+      list, new Map(states)
+    );
+  }
+
+  return {
+    region, messages, dryer, cooktop, update
+  };
+}
+
+test("announcements identify new approval requests", () => {
+  const h = createAnnouncementHarness();
+
+  h.update([h.dryer], [
+    ["approval_a", "active"]
+  ]);
+
+  assert.match(
+    h.region.textContent,
+    /Stop the dryer: Approval required/
+  );
+});
+
+test("announcements do not repeat during countdown updates", () => {
+  const h = createAnnouncementHarness();
+
+  for (let i = 0; i < 10; i++) {
+    h.update([h.dryer], [
+      ["approval_a", "active"]
+    ]);
+  }
+
+  assert.equal(h.messages.length, 1);
+});
+
+test("announcements report approval processing once", () => {
+  const h = createAnnouncementHarness();
+
+  h.update([h.dryer], [
+    ["approval_a", "active"]
+  ]);
+
+  for (let i = 0; i < 5; i++) {
+    h.update([h.dryer], [
+      ["approval_a", "askProcessing"]
+    ]);
+  }
+
+  assert.equal(h.messages.length, 2);
+
+  assert.match(
+    h.region.textContent,
+    /Processing your answer/
+  );
+});
+
+test("announcements report connection loss and recovery", () => {
+  const h = createAnnouncementHarness();
+
+  h.update([h.dryer], [
+    ["approval_a", "active"]
+  ]);
+
+  h.update([h.dryer], [
+    ["approval_a", "askConnectionLost"]
+  ]);
+
+  assert.match(
+    h.region.textContent,
+    /Connection unavailable/
+  );
+
+  h.update([h.dryer], [
+    ["approval_a", "active"]
+  ]);
+
+  assert.match(
+    h.region.textContent,
+    /Approval status restored/
+  );
+
+  assert.equal(h.messages.length, 3);
+});
+
+test("announcements report stale status and recovery", () => {
+  const h = createAnnouncementHarness();
+
+  h.update([h.dryer], [
+    ["approval_a", "askStatusStale"]
+  ]);
+
+  assert.match(
+    h.region.textContent,
+    /Approval status is outdated/
+  );
+
+  h.update([h.dryer], [
+    ["approval_a", "active"]
+  ]);
+
+  assert.match(
+    h.region.textContent,
+    /Approval status restored/
+  );
+});
+
+test("announcements report unavailable approval states", () => {
+  for (const [state, expected] of [
+    ["askExpired", /request has expired/],
+    ["askInvalid", /Invalid approval deadline/],
+    ["askUncertain", /Could not verify your answer/]
+  ]) {
+    const h = createAnnouncementHarness();
+
+    h.update([h.dryer], [
+      ["approval_a", state]
+    ]);
+
+    assert.match(
+      h.region.textContent, expected
+    );
+  }
+});
+
+test("announcements distinguish simultaneous approval requests", () => {
+  const h = createAnnouncementHarness();
+
+  h.update([h.dryer, h.cooktop], [
+    ["approval_a", "active"],
+    ["approval_b", "active"]
+  ]);
+
+  assert.match(
+    h.region.textContent,
+    /Stop the dryer: Approval required/
+  );
+
+  assert.match(
+    h.region.textContent,
+    /Preheat the cooktop: Approval required/
+  );
+});
+
+test("announcements reset after pending requests are removed", () => {
+  const h = createAnnouncementHarness();
+
+  h.update([h.dryer], [
+    ["approval_a", "active"]
+  ]);
+
+  h.update([], []);
+
+  assert.equal(h.region.textContent, "");
+
+  h.update([h.dryer], [
+    ["approval_a", "active"]
+  ]);
+
+  assert.match(
+    h.region.textContent,
+    /Stop the dryer: Approval required/
   );
 });

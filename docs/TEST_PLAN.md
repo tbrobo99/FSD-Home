@@ -356,3 +356,69 @@ and individual approval controls.
 - Intent and simulated-week evaluations were not rerun.
 - Formal accessibility verification remains pending.
 - GitHub Actions integration remains pending.
+
+## Level 2 Approval Accessibility
+
+**Date:** 2026-12-07
+
+### Objective
+
+Improve keyboard accessibility and assistive technology
+support while preserving per-action approval safety.
+
+### Implementation
+
+- Added descriptive accessible labels to approval buttons
+  and recommendation details.
+- Identified the approval sheet as a non-modal dialog.
+- Preserved keyboard focus during approval sheet updates.
+- Prevented focus from automatically moving to another
+  approval button when a request disappears.
+- Restored focus to the current navigation tab when
+  all approval requests were removed.
+- Added state-based live announcements without announcing
+  every countdown tick.
+- Added textual risk levels alongside risk colors.
+
+### Automated Test Results
+
+| Test suite | Passed | Failed |
+|---|---:|---:|
+| Python regression tests | 512 | 0 |
+| JavaScript approval UI tests | 94 | 0 |
+| Total | 606 | 0 |
+
+Added 23 JavaScript accessibility tests covering risk
+labels, accessible action names, focus management,
+and state-based announcements.
+
+### Manual Verification
+
+Environment: Windows 11, local mock-device backend.
+
+- PASS: High risk level displayed with text and color.
+- PASS: Tab and Shift+Tab keyboard navigation.
+- PASS: Visible keyboard focus indicators.
+- PASS: Focus retained during periodic updates.
+- PASS: Approval countdown updates.
+- PASS: Expired requests removed from the approval sheet.
+- PASS: Requests declined using the Enter key.
+- PASS: No automatic focus transfer to another
+  device's approval button.
+- PASS: Focus returned to the current navigation tab
+  after all requests were removed.
+- PASS: Other navigation tabs remained accessible
+  while approvals were pending.
+- PASS: Pending requests and countdowns remained
+  available during navigation.
+
+### Limitations
+
+- Actual screen reader speech output was not verified.
+- An intermittent keyboard selection issue resolved
+  during testing, but its cause was not established.
+- Automated accessibility tests use mocked DOM helpers.
+- Full WCAG compliance and cross-browser accessibility
+  were not evaluated.
+- No physical appliances or AWS deployment were tested.
+- GitHub Actions execution has not yet been verified.
