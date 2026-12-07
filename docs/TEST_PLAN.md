@@ -422,3 +422,38 @@ Environment: Windows 11, local mock-device backend.
   were not evaluated.
 - No physical appliances or AWS deployment were tested.
 - GitHub Actions execution has not yet been verified.
+
+## Level 2 Approval UI Continuous Integration
+
+**Date:** 2026-12-07
+
+### Objective
+
+Automatically verify approval UI safety and accessibility
+when code changes are submitted.
+
+### Implementation
+
+- Extended the existing GitHub Actions workflow.
+- Added an independent approval-ui test job.
+- Configured Node.js 24 on Ubuntu and Windows.
+- Preserved the existing Python test matrix, intent parser
+  evaluation, and server smoke tests.
+- Retained the existing workflow triggers.
+- No additional third-party project dependencies required.
+
+### Test Command
+
+    node --test tests/test_approval_ui.cjs
+
+### Verification Status
+
+- Local JavaScript tests: 94 passed, 0 failed.
+- Local Python regression tests: 512 passed, 0 failed.
+- GitHub Actions execution: pending remote verification.
+
+### Limitations
+
+- Cross-platform CI results have not yet been verified.
+- Automated tests do not replace browser-based accessibility
+  or physical appliance verification.

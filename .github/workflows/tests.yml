@@ -44,3 +44,20 @@ jobs:
             -H "Content-Type: application/json" \
             -d '{"text":"turn on the living room AC"}' | grep -q "is on"
           kill $SERVER_PID
+
+  approval-ui:
+    name: Approval UI on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Run approval UI tests
+        run: node --test tests/test_approval_ui.cjs
