@@ -28,8 +28,20 @@ let lastAppliedRefresh = 0;
 const APPROVAL_STATUS_MAX_AGE_MS = 10000;
 let approvalStatusHealthy = false;
 let lastApprovalStatusAt = null;
+let approvalServerTimeMs = null;
+let approvalClockAt = null;
 
-function approvalStatusFresh(now = Date.now()) {
+function approvalServerNow(now = performance.now()) {
+  if (Number.isFinite(approvalServerTimeMs) === false ||
+      Number.isFinite(approvalClockAt) === false) {
+    return NaN;
+  }
+  const elapsed = now - approvalClockAt;
+  return elapsed >= 0 ? approvalServerTimeMs + elapsed : NaN;
+}
+
+function approvalStatusFresh(now = performance.now()) {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return false;
   if (!approvalStatusHealthy ||
       !Number.isFinite(lastApprovalStatusAt)) {
     return false;
@@ -115,7 +127,7 @@ function clearApprovalResults() {
   renderApprovalResults();
 }
 
-function approvalDeadline(approval, now = Date.now() + serverSkewMs) {
+function approvalDeadline(approval, now = approvalServerNow()) {
   const raw = approval && approval.expires_at;
 
   if (typeof raw !== "string" || !raw.trim()) {
@@ -141,7 +153,7 @@ function approvalDeadline(approval, now = Date.now() + serverSkewMs) {
     return { state: "invalid", seconds: 0 };
   }
 
-  const deadline = Date.parse(raw);
+  const deadline = Date.parse(raw + "Z");
 
   if (!Number.isFinite(deadline) || !Number.isFinite(now)) {
     return { state: "invalid", seconds: 0 };
@@ -297,6 +309,18 @@ async function api(path, opts = {}) {
   const data = await res.json().catch(() => ({}));
   if (!res.ok && !data.error) data.error = `HTTP ${res.status}`;
   return data;
+}
+
+const APPROVAL_REQUEST_TIMEOUT_MS = 10000;
+
+async function approvalApi(path, opts = {}) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), APPROVAL_REQUEST_TIMEOUT_MS);
+  try {
+    return await api(path, { ...opts, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function toast(msg, ms = 4200) {
@@ -1063,20 +1087,23 @@ function render() {
 
 async function refresh() {
   const sequence = ++refreshSequence;
-  const requestedAt = Date.now();
+  const requestedAt = performance.now();
   try {
     const rg = encodeURIComponent(region);
     const [s, p, b, w, d, a] = await Promise.all([
-      api("/api/snapshot"), api("/api/proactive").catch(() => null),
-      tab === "energy" ? api(`/api/budget?region=${rg}`).catch(() => null) : Promise.resolve(budget),
-      tab === "energy" || tab === "activity" ? api(`/api/savings?period=week&region=${rg}`).catch(() => null) : Promise.resolve(week),
-      tab === "activity" ? api(`/api/savings?period=today&region=${rg}`).catch(() => null) : Promise.resolve(today),
-      tab === "home" || tab === "activity" ? api("/api/audit?limit=60").then((x) => x.audit).catch(() => null) : Promise.resolve(auditRows),
+      approvalApi("/api/snapshot"), approvalApi("/api/proactive").catch(() => null),
+      tab === "energy" ? approvalApi(`/api/budget?region=${rg}`).catch(() => null) : Promise.resolve(budget),
+      tab === "energy" || tab === "activity" ? approvalApi(`/api/savings?period=week&region=${rg}`).catch(() => null) : Promise.resolve(week),
+      tab === "activity" ? approvalApi(`/api/savings?period=today&region=${rg}`).catch(() => null) : Promise.resolve(today),
+      tab === "home" || tab === "activity" ? approvalApi("/api/audit?limit=60").then((x) => x.audit).catch(() => null) : Promise.resolve(auditRows),
     ]);
     if (sequence <= lastAppliedRefresh) return false;
     lastAppliedRefresh = sequence;
 
-    const approvalStatusValid = p &&
+    const serverTimeValid = s && !s.error &&
+      approvalDeadline({ expires_at: s.now }, 0).state === 'active';
+
+    const approvalStatusValid = serverTimeValid && p &&
       !p.error && Array.isArray(p.pending_approvals);
 
     approvalStatusHealthy = Boolean(approvalStatusValid);
@@ -1084,6 +1111,8 @@ async function refresh() {
     snap = s;
     if (approvalStatusValid) {
       lastApprovalStatusAt = requestedAt;
+      approvalServerTimeMs = Date.parse(s.now + "Z") + 1000;
+      approvalClockAt = requestedAt;
       pro = p;
       for (const id of approvalUncertain) {
         if (!p.pending_approvals.some((a) => String(a.id) === id)) {
@@ -1096,7 +1125,7 @@ async function refresh() {
     render();
     return Boolean(approvalStatusValid);
   } catch (e) {
-    if (sequence > lastAppliedRefresh) {
+    if (sequence >= lastAppliedRefresh) {
       lastAppliedRefresh = sequence;
       approvalStatusHealthy = false;
       renderSheet();
@@ -1198,7 +1227,7 @@ document.addEventListener("click", async (ev) => {
     renderSheet();
 
     try {
-      const r = await api(
+      const r = await approvalApi(
         `/api/approvals/${encodeURIComponent(id)}/${answer === "yes" ? "confirm" : "decline"}`,
         { method: "POST", body: "{}" }
       );
@@ -1325,6 +1354,18 @@ document.addEventListener("submit", async (ev) => {
   const r = await api("/api/chat", { method: "POST", body: JSON.stringify({ text }) }).catch(() => ({}));
   lastReply = r.reply || r.error || t("failed"); render(); refresh();
 });
+
+function invalidateApprovalConnection() {
+  approvalStatusHealthy = false;
+  lastApprovalStatusAt = null;
+  approvalServerTimeMs = null;
+  approvalClockAt = null;
+  lastAppliedRefresh = ++refreshSequence;
+  renderSheet();
+}
+
+window.addEventListener("offline", invalidateApprovalConnection);
+window.addEventListener("online", () => refresh());
 
 try {
   const es = new EventSource("/api/events");

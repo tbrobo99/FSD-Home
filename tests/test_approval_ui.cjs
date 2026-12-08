@@ -21,7 +21,7 @@ const context = vm.createContext({
 vm.runInContext(source.slice(start, end), context);
 
 const deadline = context.approvalDeadline;
-const now = Date.parse("2026-12-06T12:00:00");
+const now = Date.parse("2026-12-06T12:00:00Z");
 
 test("Valid approval has 300 seconds remaining", () => {
   const result = deadline({
@@ -85,6 +85,7 @@ test("Numeric deadline is rejected", () => {
 });
 
 function loadApprovalStatus(ctx) {
+  ctx.performance = require("node:perf_hooks").performance;
   const start = source.indexOf("const APPROVAL_STATUS_MAX_AGE_MS");
   const end = source.indexOf("const MAX_APPROVAL_RESULTS", start);
 
@@ -94,7 +95,9 @@ function loadApprovalStatus(ctx) {
 
   vm.runInContext(`
     approvalStatusHealthy = true;
-    lastApprovalStatusAt = Date.now();
+    lastApprovalStatusAt = performance.now();
+    approvalServerTimeMs = Date.now() - new Date().getTimezoneOffset() * 60000;
+    approvalClockAt = performance.now();
   `, ctx);
 }
 
@@ -124,6 +127,8 @@ function createClickHarness(approval, apiHandler) {
   });
 
   loadApprovalStatus(ctx);
+  ctx.approvalApi = (...args) => ctx.api(...args);
+  vm.runInContext(source.slice(source.indexOf("function approvalDeadline("), source.indexOf("\nconst T = {")), ctx);
 
   const resultStart = source.indexOf("const MAX_APPROVAL_RESULTS");
   const resultEnd = source.indexOf(
@@ -264,6 +269,7 @@ test("Network failure prevents automatic resubmission", async () => {
 
 function createRefreshHarness(handler) {
   const ctx = vm.createContext({
+    approvalDeadline: deadline,
     region: "KR",
     tab: "home",
     snap: null,
@@ -287,13 +293,14 @@ function createRefreshHarness(handler) {
         return handler();
       }
       if (url === "/api/snapshot") {
-        return {};
+        return { now: "2026-12-08T12:00:00" };
       }
       return { audit: [] };
     }
   });
 
   loadApprovalStatus(ctx);
+  ctx.approvalApi = (...args) => ctx.api(...args);
 
   const start = source.indexOf("async function refresh()");
   const end = source.indexOf(
@@ -448,7 +455,7 @@ test("Stale approval sends no request", async () => {
   );
 
   vm.runInContext(
-    "lastApprovalStatusAt = Date.now() - 11000",
+    "lastApprovalStatusAt = performance.now() - 11000",
     h.ctx
   );
 
@@ -1681,4 +1688,194 @@ test("announcements reset after pending requests are removed", () => {
     h.region.textContent,
     /Stop the dryer: Approval required/
   );
+});
+
+test("Approval clock advances using monotonic elapsed time", () => {
+  const ctx = vm.createContext({});
+  loadApprovalStatus(ctx);
+  ctx.approvalApi = (...args) => ctx.api(...args);
+
+  vm.runInContext(`
+    approvalServerTimeMs = 100000;
+    approvalClockAt = 5000;
+  `, ctx);
+
+  assert.equal(ctx.approvalServerNow(8000), 103000);
+});
+
+test("Approval clock rejects missing server time", () => {
+  const ctx = vm.createContext({});
+  loadApprovalStatus(ctx);
+  ctx.approvalApi = (...args) => ctx.api(...args);
+
+  vm.runInContext(`
+    approvalServerTimeMs = null;
+  `, ctx);
+
+  assert.ok(Number.isNaN(ctx.approvalServerNow()));
+});
+
+test("Approval clock rejects missing clock anchor", () => {
+  const ctx = vm.createContext({});
+  loadApprovalStatus(ctx);
+  ctx.approvalApi = (...args) => ctx.api(...args);
+
+  vm.runInContext(`
+    approvalClockAt = null;
+  `, ctx);
+
+  assert.ok(Number.isNaN(ctx.approvalServerNow()));
+});
+
+test("Approval clock rejects negative elapsed time", () => {
+  const ctx = vm.createContext({});
+  loadApprovalStatus(ctx);
+  ctx.approvalApi = (...args) => ctx.api(...args);
+
+  vm.runInContext(`
+    approvalServerTimeMs = 100000;
+    approvalClockAt = 5000;
+  `, ctx);
+
+  assert.ok(Number.isNaN(ctx.approvalServerNow(4000)));
+});
+
+test("Offline browser blocks approval despite fresh status", () => {
+  const ctx = vm.createContext({
+    navigator: { onLine: false }
+  });
+  loadApprovalStatus(ctx);
+  ctx.approvalApi = (...args) => ctx.api(...args);
+
+  assert.equal(ctx.approvalStatusFresh(), false);
+});
+
+test("Reconnection alone does not restore approval eligibility", () => {
+  const ctx = vm.createContext({
+    navigator: { onLine: true }
+  });
+  loadApprovalStatus(ctx);
+  ctx.approvalApi = (...args) => ctx.api(...args);
+
+  vm.runInContext(`
+    approvalStatusHealthy = false;
+    lastApprovalStatusAt = null;
+  `, ctx);
+
+  assert.equal(ctx.approvalStatusFresh(), false);
+});
+
+test("Offline invalidation clears approval clock and status", () => {
+  const ctx = vm.createContext({
+    refreshSequence: 5,
+    lastAppliedRefresh: 3,
+    renderSheet: () => {}
+  });
+  loadApprovalStatus(ctx);
+  ctx.approvalApi = (...args) => ctx.api(...args);
+
+  const start = source.indexOf(
+    "function invalidateApprovalConnection("
+  );
+  const end = source.indexOf(
+    "window.addEventListener", start
+  );
+
+  assert.ok(start >= 0 && end > start);
+  vm.runInContext(source.slice(start, end), ctx);
+
+  ctx.invalidateApprovalConnection();
+
+  assert.equal(ctx.approvalStatusFresh(), false);
+  assert.ok(Number.isNaN(ctx.approvalServerNow()));
+  assert.equal(ctx.refreshSequence, 6);
+  assert.equal(ctx.lastAppliedRefresh, 6);
+});
+
+function createApprovalTimeoutHarness(apiHandler) {
+  let timeoutCallback;
+  const delays = [];
+  const cleared = [];
+
+  const ctx = vm.createContext({
+    AbortController,
+    api: apiHandler,
+    setTimeout: (callback, delay) => {
+      timeoutCallback = callback;
+      delays.push(delay);
+      return 1;
+    },
+    clearTimeout: id => cleared.push(id)
+  });
+
+  const start = source.indexOf(
+    "const APPROVAL_REQUEST_TIMEOUT_MS"
+  );
+  const end = source.indexOf(
+    "function toast(", start
+  );
+
+  assert.ok(start >= 0 && end > start);
+  vm.runInContext(source.slice(start, end), ctx);
+
+  return {
+    ctx, delays, cleared,
+    timeout: () => timeoutCallback()
+  };
+}
+
+test("Approval API clears timer after successful response", async () => {
+  const h = createApprovalTimeoutHarness(
+    async () => ({ ok: true })
+  );
+
+  const result = await h.ctx.approvalApi("/test");
+
+  assert.equal(result.ok, true);
+  assert.deepEqual(h.delays, [10000]);
+  assert.deepEqual(h.cleared, [1]);
+});
+
+test("Approval API aborts timed-out request without retry", async () => {
+  let calls = 0;
+  let signal;
+
+  const h = createApprovalTimeoutHarness(
+    (url, options) => {
+      calls++;
+      signal = options.signal;
+
+      return new Promise((resolve, reject) => {
+        signal.addEventListener("abort", () => {
+          reject(new Error("Request aborted"));
+        });
+      });
+    }
+  );
+
+  const pending = h.ctx.approvalApi("/test");
+  const rejected = assert.rejects(
+    pending, /Request aborted/
+  );
+
+  h.timeout();
+  await rejected;
+
+  assert.equal(signal.aborted, true);
+  assert.equal(calls, 1);
+  assert.deepEqual(h.cleared, [1]);
+});
+
+test("Approval API clears timer after network failure", async () => {
+  const h = createApprovalTimeoutHarness(
+    async () => {
+      throw new Error("Network failure");
+    }
+  );
+
+  await assert.rejects(
+    h.ctx.approvalApi("/test"), /Network failure/
+  );
+
+  assert.deepEqual(h.cleared, [1]);
 });

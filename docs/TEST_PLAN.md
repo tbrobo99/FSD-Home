@@ -457,3 +457,88 @@ when code changes are submitted.
 - Cross-platform CI results have not yet been verified.
 - Automated tests do not replace browser-based accessibility
   or physical appliance verification.
+
+## Level 2 Approval Timing, Network Recovery and Final Verification
+
+Date: 2026-12-08
+
+### Objective
+
+Improve approval safety under network interruptions,
+delayed responses, and inconsistent client clocks.
+Verify approval behavior across the UI, simulator,
+and audit trail.
+
+### Implementation
+
+- Use server-based time and a monotonic client clock
+  for approval expiration checks.
+- Apply a conservative one-second allowance for
+  server timestamp precision.
+- Block approval decisions when connection status
+  is unavailable or stale.
+- Invalidate approval status on browser offline events.
+- Require refreshed server status after reconnection.
+- Apply a 10-second timeout to approval requests
+  and related status requests.
+- Prevent automatic retries of uncertain decisions.
+- Reject outdated refresh responses.
+
+### Final Regression Results
+
+| Test suite | Passed | Failed |
+| --- | ---: | ---: |
+| Python | 512 | 0 |
+| JavaScript approval UI | 104 | 0 |
+| Total | 616 | 0 |
+
+Environment:
+- Windows 11
+- Python 3.13.17
+- Node.js 24.21.0
+- Local mock backend
+
+Execution time:
+- Python: 153.602 seconds
+- JavaScript: 328.6714 milliseconds
+
+### Manual Verification
+
+| Verification item | Result |
+| --- | --- |
+| Approval buttons disabled during offline mode | PASS |
+| Approval availability restored after reconnection | PASS |
+| Dryer approval and simulator power change | PASS |
+| Cooktop decline and simulator power remains off | PASS |
+| Completed requests removed from pending approvals | PASS |
+| Approval result feedback displayed | PASS |
+| Mobile emulation card scrolling | PASS |
+| Mobile evidence expansion and collapse | PASS |
+| Approval confirmation audit record | PASS |
+| Action intent and execution audit records | PASS |
+| Decline and blocked action audit records | PASS |
+| Activity view consistent with audit records | PASS |
+
+### Findings and Limitations
+
+- CLI scenario initialization directly calls
+  sensors.apply_scenario(), while browser scenario
+  reset also synchronizes mock devices.
+  This is a likely cause of the observed simulator
+  and mock adapter state mismatch.
+  No backend change was made for this finding.
+- Approval cards can obscure device content on
+  smaller screens.
+- The 10-second freshness and timeout thresholds
+  are provisional engineering choices.
+- A client-side timeout does not guarantee
+  cancellation of server-side execution.
+- Actual request timeout and near-expiry behavior
+  were not manually verified in the browser.
+- Terminal character encoding inconsistency was
+  observed; its exact cause was not confirmed.
+- Mobile testing used browser emulation rather
+  than physical mobile devices.
+- Real appliances and AWS were not tested.
+- GitHub Actions is disabled in the repository;
+  remote CI execution remains unverified.
