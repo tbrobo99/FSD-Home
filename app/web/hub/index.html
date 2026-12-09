@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
-<link rel="stylesheet" href="/hub/hub.css?v=10">
+<link rel="stylesheet" href="/hub/hub.css?v=14">
 </head>
 <body>
 <svg class="sprite" aria-hidden="true">
@@ -61,6 +61,17 @@
     </div>
   </header>
   <div class="chips" id="roomChips" hidden></div>
+  <section class="approval-results" id="approvalResults"
+           aria-labelledby="approvalResultsTitle" hidden>
+    <div class="approval-results-header">
+      <h2 id="approvalResultsTitle">Recent approval results</h2>
+      <button type="button" id="clearApprovalResults"
+              aria-label="Clear recent approval results">
+        <svg class="ic" aria-hidden="true"><use href="#i-x"/></svg>
+      </button>
+    </div>
+    <div id="approvalResultsList" aria-live="polite"></div>
+  </section>
   <main id="view" aria-live="polite"></main>
 </div>
 <nav class="tabbar" aria-label="tabs">
@@ -71,8 +82,13 @@
   <button type="button" data-tab="menu"><svg class="ic"><use href="#i-menu"/></svg><span data-t="tab.menu">Menu</span></button>
 </nav>
 <div class="scrim" id="scrim" hidden></div>
-<section class="sheet" id="sheet" role="dialog" aria-modal="true" hidden></section>
+<section class="sheet" id="sheet" role="dialog" aria-modal="false" aria-labelledby="approvalSheetTitle" tabindex="-1" hidden></section>
+<div id="approvalAnnouncements"
+     class="sr-only"
+     role="status"
+     aria-live="polite"
+     aria-atomic="true"></div>
 <div class="toast" id="toast" role="status" hidden></div>
-<script src="/hub/hub.js?v=28"></script>
+<script src="/hub/hub.js?v=33"></script>
 </body>
 </html>

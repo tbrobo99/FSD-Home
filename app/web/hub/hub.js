@@ -19,6 +19,158 @@ let region = "KR";
 try { region = localStorage.getItem("hub.region") || "KR"; } catch (_) {}
 let lastReply = "";
 let serverSkewMs = 0;   // server-local clock minus phone clock (deadlines are server-local)
+const approvalInFlight = new Set();
+const approvalUncertain = new Set();
+let refreshSequence = 0;
+let lastAppliedRefresh = 0;
+
+// Approval data must be recent before accepting an answer.
+const APPROVAL_STATUS_MAX_AGE_MS = 10000;
+let approvalStatusHealthy = false;
+let lastApprovalStatusAt = null;
+let approvalServerTimeMs = null;
+let approvalClockAt = null;
+
+function approvalServerNow(now = performance.now()) {
+  if (Number.isFinite(approvalServerTimeMs) === false ||
+      Number.isFinite(approvalClockAt) === false) {
+    return NaN;
+  }
+  const elapsed = now - approvalClockAt;
+  return elapsed >= 0 ? approvalServerTimeMs + elapsed : NaN;
+}
+
+function approvalStatusFresh(now = performance.now()) {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return false;
+  if (!approvalStatusHealthy ||
+      !Number.isFinite(lastApprovalStatusAt)) {
+    return false;
+  }
+
+  const age = now - lastApprovalStatusAt;
+  return age >= 0 && age < APPROVAL_STATUS_MAX_AGE_MS;
+}
+
+
+// Session-only approval feedback, separate from the audit trail.
+const MAX_APPROVAL_RESULTS = 3;
+const approvalResults = [];
+
+function renderApprovalResults() {
+  const panel = document.getElementById("approvalResults");
+  const list = document.getElementById("approvalResultsList");
+
+  if (!panel || !list) return;
+
+  list.replaceChildren();
+
+  for (const result of approvalResults) {
+    const item = document.createElement("div");
+    item.className = "approval-result";
+    item.dataset.state = result.state;
+
+    const fields = [
+      ["approval-result-title", result.title],
+      ["approval-result-question", result.question],
+      ["approval-result-message", result.message],
+      ["approval-result-time", result.time]
+    ];
+
+    for (const [className, value] of fields) {
+      const element = document.createElement("div");
+      element.className = className;
+      element.textContent = value;
+      item.appendChild(element);
+    }
+
+    list.appendChild(item);
+  }
+
+  panel.hidden = approvalResults.length === 0;
+}
+
+function recordApprovalResult(approval, state, message) {
+  const titles = {
+    approved: "Approval processed",
+    declined: "Request declined",
+    blocked: "Action blocked",
+    expired: "Request expired",
+    uncertain: "Result unverified"
+  };
+
+  approvalResults.unshift({
+    id: String(approval.id),
+    state,
+    title: titles[state] || titles.uncertain,
+    question: t("q")[approval.action_kind] ||
+      approval.question || approval.action_kind ||
+      "Approval request",
+    message: String(message),
+    time: new Date().toLocaleTimeString("en-US")
+  });
+
+  approvalResults.length = Math.min(
+    approvalResults.length,
+    MAX_APPROVAL_RESULTS
+  );
+
+  renderApprovalResults();
+}
+
+function showApprovalResult(approval, state, message, ms = 6500) {
+  toast(message, ms);
+  recordApprovalResult(approval, state, message);
+}
+
+function clearApprovalResults() {
+  approvalResults.length = 0;
+  renderApprovalResults();
+}
+
+function approvalDeadline(approval, now = approvalServerNow()) {
+  const raw = approval && approval.expires_at;
+
+  if (typeof raw !== "string" || !raw.trim()) {
+    return { state: "invalid", seconds: 0 };
+  }
+
+  const match = raw.match(
+    /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,6})?$/
+  );
+
+  if (!match) {
+    return { state: "invalid", seconds: 0 };
+  }
+
+  const [, y, mo, d, h, mi, s] = match.map(Number);
+  const leap = y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0);
+  const days = [31, leap ? 29 : 28, 31, 30, 31, 30,
+                31, 31, 30, 31, 30, 31];
+
+  if (y < 1 || mo < 1 || mo > 12 ||
+      d < 1 || d > days[mo - 1] ||
+      h > 23 || mi > 59 || s > 59) {
+    return { state: "invalid", seconds: 0 };
+  }
+
+  const deadline = Date.parse(raw + "Z");
+
+  if (!Number.isFinite(deadline) || !Number.isFinite(now)) {
+    return { state: "invalid", seconds: 0 };
+  }
+
+  const remaining = deadline - now;
+
+  if (remaining <= 0) {
+    return { state: "expired", seconds: 0 };
+  }
+
+  return {
+    state: "active",
+    seconds: Math.ceil(remaining / 1000)
+  };
+}
+
 
 const T = {
   en: {
@@ -48,6 +200,20 @@ const T = {
     talk: "Talk to your home", talkPh: "e.g. turn on the dryer", send: "Send",
     language: "Language", demo: "Demo situations", activity: "Activity", classic: "Other screens",
     askNo: "No", askYes: "Yes", askNote: (s) => `No answer in ${s}? Nothing changes.`,
+    askProcessing: "Processing your answer...",
+    askConnectionLost: "Connection unavailable. Please wait for reconnection.",
+    askStatusStale: "Approval status is outdated. Waiting for an update.",
+    askApproved: "Approval processed successfully.",
+    askDeclined: "Request declined. No action authorized.",
+    askBlocked: "Action blocked by a safety check.",
+    askBlockedReason: (reason) => `Action blocked: ${reason}`,
+    askAuditBlocked: "Action blocked because the audit trail could not be written.",
+
+    askExpired: "This request has expired.",
+    askInvalid: "Invalid approval deadline. Approval unavailable.",
+    askUncertain: "Could not verify your answer. Check the current status.",
+    askChecking: "Checking request status...",
+    askRemaining: (s) => `Time remaining: ${s}`,
     askTitle: "Your home needs an answer", spare: (k) => `${k} kW spare`, over: "over the limit",
     sc: { idle: "Normal", mold: "Wet washer", oven: "Dryer + dinner soon", heatwave: "Hot night", peak: "Peak rate" },
     rooms: { "Living Room": "Living room", Kitchen: "Kitchen", Bedroom: "Bedroom", Balcony: "Balcony" },
@@ -75,6 +241,28 @@ const ACTION = {
   cool_room: ["Cool the room gently", "Room cooling gently to 26°"], eco_ac: ["Raise the AC 2°", "AC raised 2° to save power"],
   pause_washer: ["Pause the wash", "Wash paused — restart it after the peak"],
 };
+/* Compact Level 2 approval presentation. */
+const APPROVAL_UI = {
+  stop_dryer: {
+    icon: "dryer",
+    approve: "Stop dryer",
+    purpose: "Reduce heat",
+    warning: "Restart the dryer manually."
+  },
+  preheat_cooktop: {
+    icon: "cooktop",
+    approve: "Turn on cooktop",
+    purpose: "Prepare for cooking",
+    warning: "Heating starts now. Ensure safety and stay nearby."
+  },
+  pause_washer: {
+    icon: "washer",
+    approve: "Pause wash",
+    purpose: "Reduce peak-hour power use",
+    warning: "Restart manually after peak hours."
+  }
+};
+
 const SAVE_KIND = { eco_ac: "AC raised at peak", cooktop_auto_off: "Cooktop auto-off", ventilate_washer: "Washer aired (no tub clean)",
   pause_washer: "Wash moved off peak", stop_dryer: "Dryer paused while cooking" };
 const REGIONS = [["KR", "Korea"], ["US", "United States (average)"], ["US-AZ", "Arizona"], ["US-CA", "California"],
@@ -121,6 +309,18 @@ async function api(path, opts = {}) {
   const data = await res.json().catch(() => ({}));
   if (!res.ok && !data.error) data.error = `HTTP ${res.status}`;
   return data;
+}
+
+const APPROVAL_REQUEST_TIMEOUT_MS = 10000;
+
+async function approvalApi(path, opts = {}) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), APPROVAL_REQUEST_TIMEOUT_MS);
+  try {
+    return await api(path, { ...opts, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function toast(msg, ms = 4200) {
@@ -437,30 +637,430 @@ function viewMenu() {
 }
 
 /* ---------------- ask sheet (Level 2 approvals) */
+/* Keep each approval associated with its own risk. */
+function groupApprovals(list) {
+  const groups = new Map();
+
+  for (const approval of list) {
+    const kind = approval.risk_kind || "unknown";
+
+    if (!groups.has(kind)) {
+      groups.set(kind, []);
+    }
+
+    groups.get(kind).push(approval);
+  }
+
+  return Array.from(groups, ([kind, approvals]) => ({
+    kind,
+    approvals
+  }));
+}
+
+/* Validate scores before displaying risk information. */
+function validApprovalScore(value) {
+  return typeof value === "number" &&
+    Number.isFinite(value) &&
+    value >= 0 && value <= 100
+      ? value
+      : null;
+}
+
+/* Build display data without changing the approval itself. */
+function approvalCardData(approval) {
+  const kind = approval.action_kind || "";
+  const ui = Object.prototype.hasOwnProperty.call(
+    APPROVAL_UI, kind
+  ) ? APPROVAL_UI[kind] : {};
+  const candidate = Array.isArray(approval.actions)
+    ? approval.actions[0] || {}
+    : {};
+
+  return {
+    title: ui.approve
+      ? actName(kind)
+      : approval.question || approval.summary ||
+        "Approval request",
+    icon: ui.icon || "default",
+    approve: ui.approve || "Approve",
+    purpose: ui.purpose || "",
+    warning: ui.warning || "",
+    device: candidate.device_name || "",
+    reason: typeof candidate.reason === "string"
+      ? candidate.reason.trim()
+      : "",
+    score: validApprovalScore(approval.risk_score)
+  };
+}
+
+/* Render one approval without changing its safety checks. */
+function approvalCardHtml(approval) {
+  const data = approvalCardData(approval);
+
+  return `<div class="ask compact-ask"
+      data-approval-id="${esc(approval.id)}">
+
+    <div class="approval-action-heading">
+      <span class="approval-device-icon"
+        data-device="${esc(data.icon)}"
+        aria-hidden="true">${ico(
+          ({
+            dryer: "i-dryer",
+            cooktop: "i-cooktop",
+            washer: "i-washer"
+          })[data.icon] || "i-devices"
+        )}</span>
+      <div>
+        <b>${esc(data.title)}</b>
+        <div class="approval-action-meta">
+          ${[data.device, data.purpose]
+            .filter(Boolean).map(esc).join(" · ")}
+        </div>
+      </div>
+    </div>
+
+    ${data.warning
+      ? `<div class="approval-warning">${esc(data.warning)}</div>`
+      : ""}
+
+    <div class="approval-detail-row">
+    <details class="approval-details">
+      <summary aria-label="Why? ${esc(data.title)}">Why?</summary>
+      <p>${esc(data.reason ||
+        "Detailed recommendation evidence is unavailable.")}</p>
+      ${data.score !== null
+        ? `<p>Risk score when proposed: ${esc(data.score)}/100</p>`
+        : ""}
+    </details>
+
+    <span class="tiny faint ask-status"></span>
+    </div>
+
+    <div class="ask-btns">
+      <button type="button" data-answer="no"
+        aria-label="Decline: ${esc(data.title)}"
+        data-id="${esc(approval.id)}">Decline</button>
+      <button type="button" class="yes" data-answer="yes"
+        aria-label="${esc([data.approve, data.device].filter(Boolean).join(" — "))}"
+        data-id="${esc(approval.id)}">${esc(data.approve)}</button>
+    </div>
+  </div>`;
+}
+
+function approvalGroupHtml(group) {
+  const title = Object.prototype.hasOwnProperty.call(
+    t("rk"), group.kind
+  ) ? t("rk")[group.kind] : "Other approval requests";
+
+  const count = group.approvals.length;
+
+  return `<section class="approval-group">
+    <div class="approval-group-heading">
+      <div class="approval-risk-score"
+        data-risk-score="${esc(group.kind)}">--</div>
+      <div>
+        <h3>${esc(title)}</h3>
+        <span class="tiny muted">
+          ${count} ${count === 1 ? "request" : "requests"}
+        </span>
+      </div>
+    </div>
+    <div class="approval-risk-context"
+      data-risk-context="${esc(group.kind)}"></div>
+    ${group.approvals.map(approvalCardHtml).join("")}
+  </section>`;
+}
+
+/* Update live risk information without rebuilding cards. */
+function updateApprovalRiskContext(sheet, groups) {
+  const fresh = approvalStatusFresh();
+  const risks = (pro && pro.risks) || {};
+
+  for (const group of groups) {
+    const risk = risks[group.kind] || {};
+    const score = fresh
+      ? validApprovalScore(risk.score)
+      : null;
+
+    const level =
+      score === null ? "unknown" :
+      score >= 50 ? "danger" :
+      score >= 30 ? "warn" : "calm";
+
+    const levelLabel = {
+      danger: "High",
+      warn: "Moderate",
+      calm: "Low",
+      unknown: "Unavailable"
+    }[level];
+
+    const scoreElement = Array.from(
+      sheet.querySelectorAll("[data-risk-score]")
+    ).find((el) => el.dataset.riskScore === group.kind);
+
+    if (scoreElement) {
+      scoreElement.textContent =
+        score === null ? "--" : String(Math.round(score));
+
+      scoreElement.dataset.level = level;
+
+      scoreElement.setAttribute(
+        "aria-label",
+        score === null
+          ? "Current risk score unavailable"
+          : `Current risk score ${Math.round(score)} out of 100. ${levelLabel} risk.`
+      );
+    }
+
+    const contextElement = Array.from(
+      sheet.querySelectorAll("[data-risk-context]")
+    ).find((el) => el.dataset.riskContext === group.kind);
+
+    if (!contextElement) continue;
+
+    const drivers = risk.drivers || {};
+    const tags = [];
+
+    if (fresh && group.kind === "thermal") {
+      if (Number.isFinite(drivers.kitchen_temp)) {
+        tags.push(`Kitchen ${drivers.kitchen_temp.toFixed(1)}°C`);
+      }
+
+      if (((pro.appliances || {}).dryer || {}).power === true) {
+        tags.push("Dryer running");
+      }
+
+      if (Number.isFinite(drivers.cooking_scheduled_in_min)) {
+        tags.push(`Cooking in ${drivers.cooking_scheduled_in_min} min`);
+      }
+    }
+
+    if (fresh && group.kind === "energy") {
+      if (Number.isFinite(drivers.total_load_w)) {
+        tags.push(`${(drivers.total_load_w / 1000).toFixed(1)} kW now`);
+      }
+    }
+
+    const label = document.createElement("span");
+    label.className = "approval-context-label";
+    label.textContent = score === null
+      ? "Current risk unavailable"
+      : `Current risk score / 100 · ${levelLabel}`;
+
+    const elements = [label];
+
+    for (const tag of tags) {
+      const element = document.createElement("span");
+      element.className = "approval-context-tag";
+      element.textContent = tag;
+      elements.push(element);
+    }
+
+    contextElement.replaceChildren(...elements);
+  }
+}
+
+/* Preserve keyboard focus within the non-modal approval sheet. */
+function captureApprovalFocus(sheet) {
+  const active = document.activeElement;
+
+  if (!active || !sheet.contains(active)) return null;
+
+  const row = active.closest("[data-approval-id]");
+
+  if (!row) return { type: "sheet" };
+
+  return {
+    type: active.matches("button[data-answer]")
+      ? "answer"
+      : active.matches("summary")
+        ? "details"
+        : "sheet",
+    id: row.dataset.approvalId,
+    answer: active.dataset.answer
+  };
+}
+
+function restoreApprovalFocus(sheet, saved) {
+  if (!saved) return;
+
+  if (sheet.hidden) {
+    const currentTab = document.querySelector(
+      ".tabbar button.on"
+    );
+
+    if (currentTab) currentTab.focus();
+    return;
+  }
+
+  const row = Array.from(
+    sheet.querySelectorAll("[data-approval-id]")
+  ).find((el) => el.dataset.approvalId === saved.id);
+
+  let target = null;
+
+  if (row && saved.type === "answer") {
+    target = Array.from(
+      row.querySelectorAll("button[data-answer]")
+    ).find((button) =>
+      button.dataset.answer === saved.answer &&
+      !button.disabled
+    );
+  } else if (row && saved.type === "details") {
+    target = row.querySelector("summary");
+  }
+
+  (target || sheet).focus();
+}
+
+/* Announce meaningful approval state changes without reading every countdown tick. */
+const approvalAnnouncementStates = new Map();
+
+function updateApprovalAnnouncements(list, states) {
+  const region = document.getElementById("approvalAnnouncements");
+  if (!region) return;
+
+  const messages = [];
+  const pendingIds = new Set(list.map((a) => String(a.id)));
+
+  for (const id of approvalAnnouncementStates.keys()) {
+    if (!pendingIds.has(id)) {
+      approvalAnnouncementStates.delete(id);
+    }
+  }
+
+  for (const approval of list) {
+    const id = String(approval.id);
+    const state = states.get(id);
+    const previous = approvalAnnouncementStates.get(id);
+
+    if (!state || state === previous) continue;
+
+    approvalAnnouncementStates.set(id, state);
+
+    const title = approvalCardData(approval).title;
+
+    if (state === "active") {
+      if (previous === "askConnectionLost" ||
+          previous === "askStatusStale") {
+        messages.push(`${title}: Approval status restored.`);
+      } else if (!previous) {
+        messages.push(`${title}: Approval required.`);
+      }
+    } else {
+      messages.push(`${title}: ${t(state)}`);
+    }
+  }
+
+  if (messages.length) {
+    region.textContent = messages.join(" ");
+  } else if (!list.length) {
+    region.textContent = "";
+  }
+}
+
 function renderSheet() {
   const list = (pro && pro.pending_approvals) || [];
   const sheet = $("#sheet"), scrim = $("#scrim");
-  if (!list.length) { sheet.hidden = scrim.hidden = true; sheet.innerHTML = ""; return; }
-  const left = Math.max(0, Math.min(...list.map((a) => (Date.parse(a.expires_at) - (Date.now() + serverSkewMs)) / 1000)));
-  const mmss = `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, "0")}`;
-  const sig = list.map((a) => a.id).join(",");
+  const savedFocus = captureApprovalFocus(sheet);
+  const announcementStates = new Map();
+
+  if (!list.length) {
+    sheet.hidden = scrim.hidden = true;
+    sheet.innerHTML = "";
+    sheet.dataset.sig = "";
+    updateApprovalAnnouncements([], announcementStates);
+    restoreApprovalFocus(sheet, savedFocus);
+    return;
+  }
+
+  const groups = groupApprovals(list);
+
+  const sig = JSON.stringify(list.map((a) => [
+    a.id, a.risk_kind, a.action_kind, a.question,
+    a.summary, a.expires_at, a.risk_score, a.actions
+  ]));
+
   if (sheet.dataset.sig !== sig) {
     sheet.dataset.sig = sig;
-    const rk = list[0].risk_kind, dr = ((pro.risks || {})[rk] || {}).drivers || {}, tg = t("tg");
-    const tags = [];
-    if (dr.kitchen_temp != null) tags.push(tg.kitchen(Math.round(dr.kitchen_temp * 10) / 10));
-    if (((pro.appliances || {}).dryer || {}).power) tags.push(tg.dryer);
-    if (dr.cooking_scheduled_in_min != null) tags.push(tg.cook(dr.cooking_scheduled_in_min));
-    if (dr.total_load_w != null) tags.push(tg.load((dr.total_load_w / 1000).toFixed(1)));
-    sheet.innerHTML = `<i class="grab"></i><h3>${esc(t("rk")[rk] || t("askTitle"))}</h3>
-      <div class="tags">${tags.map((x) => `<span>${esc(x)}</span>`).join("")}</div>
-      ${list.map((a) => `<div class="ask"><b>${esc(t("q")[a.action_kind] || a.question)}</b><div class="ask-btns">
-        <button type="button" data-answer="no" data-id="${esc(a.id)}">${t("askNo")}</button>
-        <button type="button" class="yes" data-answer="yes" data-id="${esc(a.id)}">${t("askYes")}</button></div></div>`).join("")}
-      <span class="tiny faint" id="askClock"></span>`;
+
+    sheet.innerHTML = `<i class="grab"></i>
+      <div class="approval-sheet-heading">
+        <h2 id="approvalSheetTitle">Approval required</h2>
+        <span class="small muted">
+          ${list.length} ${list.length === 1 ? "request" : "requests"}
+        </span>
+      </div>
+      ${groups.map(approvalGroupHtml).join("")}`;
   }
-  const clock = $("#askClock"); if (clock) clock.textContent = t("askNote")(mmss);
+
+  updateApprovalRiskContext(sheet, groups);
+
+  sheet.querySelectorAll("[data-approval-id]").forEach((row) => {
+    const a = list.find((item) => String(item.id) === row.dataset.approvalId);
+    if (!a) return;
+
+    const deadline = approvalDeadline(a);
+    const busy = approvalInFlight.has(String(a.id));
+    const uncertain = approvalUncertain.has(String(a.id));
+    const fresh = approvalStatusFresh();
+    const blocked = busy || uncertain || !fresh || deadline.state !== "active";
+
+    row.querySelectorAll("button[data-answer]").forEach((button) => {
+      button.disabled = blocked;
+    });
+
+    const status = row.querySelector(".ask-status");
+
+    const announcementState = busy
+      ? "askProcessing"
+      : uncertain
+        ? "askUncertain"
+        : deadline.state === "invalid"
+          ? "askInvalid"
+          : deadline.state === "expired"
+            ? "askExpired"
+            : !fresh
+              ? (approvalStatusHealthy
+                ? "askStatusStale"
+                : "askConnectionLost")
+              : "active";
+
+    announcementStates.set(
+      String(a.id), announcementState
+    );
+
+    if (busy) {
+      status.textContent = t("askProcessing");
+    } else if (uncertain) {
+      status.textContent = t("askUncertain");
+    } else if (deadline.state === "invalid") {
+      status.textContent = t("askInvalid");
+    } else if (deadline.state === "expired") {
+      status.textContent = t("askExpired");
+    } else if (!fresh) {
+      status.textContent = t(approvalStatusHealthy
+        ? "askStatusStale"
+        : "askConnectionLost");
+    } else {
+      const seconds = deadline.seconds;
+      const mmss = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+      status.textContent = t("askRemaining")(mmss);
+    }
+  });
+
+  updateApprovalAnnouncements(list, announcementStates);
+
   sheet.hidden = scrim.hidden = false;
+
+  const active = document.activeElement;
+
+  if (savedFocus && (
+    !sheet.contains(active) ||
+    active.disabled
+  )) {
+    restoreApprovalFocus(sheet, savedFocus);
+  }
 }
 
 /* ---------------- main render */
@@ -486,24 +1086,71 @@ function render() {
 }
 
 async function refresh() {
+  const sequence = ++refreshSequence;
+  const requestedAt = performance.now();
   try {
     const rg = encodeURIComponent(region);
     const [s, p, b, w, d, a] = await Promise.all([
-      api("/api/snapshot"), api("/api/proactive").catch(() => null),
-      tab === "energy" ? api(`/api/budget?region=${rg}`).catch(() => null) : Promise.resolve(budget),
-      tab === "energy" || tab === "activity" ? api(`/api/savings?period=week&region=${rg}`).catch(() => null) : Promise.resolve(week),
-      tab === "activity" ? api(`/api/savings?period=today&region=${rg}`).catch(() => null) : Promise.resolve(today),
-      tab === "home" || tab === "activity" ? api("/api/audit?limit=60").then((x) => x.audit).catch(() => null) : Promise.resolve(auditRows),
+      approvalApi("/api/snapshot"), approvalApi("/api/proactive").catch(() => null),
+      tab === "energy" ? approvalApi(`/api/budget?region=${rg}`).catch(() => null) : Promise.resolve(budget),
+      tab === "energy" || tab === "activity" ? approvalApi(`/api/savings?period=week&region=${rg}`).catch(() => null) : Promise.resolve(week),
+      tab === "activity" ? approvalApi(`/api/savings?period=today&region=${rg}`).catch(() => null) : Promise.resolve(today),
+      tab === "home" || tab === "activity" ? approvalApi("/api/audit?limit=60").then((x) => x.audit).catch(() => null) : Promise.resolve(auditRows),
     ]);
-    snap = s; pro = p; budget = b; week = w; today = d; auditRows = a;
+    if (sequence <= lastAppliedRefresh) return false;
+    lastAppliedRefresh = sequence;
+
+    const serverTimeValid = s && !s.error &&
+      approvalDeadline({ expires_at: s.now }, 0).state === 'active';
+
+    const approvalStatusValid = serverTimeValid && p &&
+      !p.error && Array.isArray(p.pending_approvals);
+
+    approvalStatusHealthy = Boolean(approvalStatusValid);
+
+    snap = s;
+    if (approvalStatusValid) {
+      lastApprovalStatusAt = requestedAt;
+      approvalServerTimeMs = Date.parse(s.now + "Z") + 1000;
+      approvalClockAt = requestedAt;
+      pro = p;
+      for (const id of approvalUncertain) {
+        if (!p.pending_approvals.some((a) => String(a.id) === id)) {
+          approvalUncertain.delete(id);
+        }
+      }
+    }
+    budget = b; week = w; today = d; auditRows = a;
     if (s && s.now) { const n = Date.parse(s.now); if (!isNaN(n)) serverSkewMs = n - Date.now(); }
     render();
-  } catch (e) { if (e.message !== "auth") toast(t("failed")); }
+    return Boolean(approvalStatusValid);
+  } catch (e) {
+    if (sequence >= lastAppliedRefresh) {
+      lastAppliedRefresh = sequence;
+      approvalStatusHealthy = false;
+      renderSheet();
+    }
+
+    if (sequence === refreshSequence && e.message !== "auth") {
+      toast(t("failed"));
+    }
+    return false;
+  }
 }
 
 /* ---------------- events */
 function go(name) { tab = ["home", "devices", "energy", "activity", "menu"].includes(name) ? name : "home";
   history.replaceState(null, "", "#" + tab); window.scrollTo(0, 0); render(); refresh(); }
+
+const clearResultsButton = document.getElementById(
+  "clearApprovalResults"
+);
+
+if (clearResultsButton) {
+  clearResultsButton.addEventListener("click", () => {
+    clearApprovalResults();
+  });
+}
 
 document.addEventListener("click", async (ev) => {
   const el = ev.target.closest("button, a"); if (!el) return;
@@ -545,11 +1192,95 @@ document.addEventListener("click", async (ev) => {
     return refresh();
   }
   if (el.dataset.answer) {
-    el.disabled = true;
-    const r = await api(`/api/approvals/${encodeURIComponent(el.dataset.id)}/${el.dataset.answer === "yes" ? "confirm" : "decline"}`, { method: "POST", body: "{}" }).catch(() => ({}));
-    if (r.message || r.reply || r.error) toast(r.message || r.reply || r.error);
-    $("#sheet").dataset.sig = "";
-    return refresh();
+    const id = String(el.dataset.id);
+    const answer = el.dataset.answer;
+
+    if (answer !== "yes" && answer !== "no") return;
+    if (approvalInFlight.has(id) || approvalUncertain.has(id)) return;
+
+    // Fail closed when approval information cannot be trusted.
+    if (!approvalStatusFresh()) {
+      toast(t(approvalStatusHealthy
+        ? "askStatusStale"
+        : "askConnectionLost"));
+      renderSheet();
+      return;
+    }
+
+    const approval = ((pro && pro.pending_approvals) || [])
+      .find((a) => String(a.id) === id);
+
+    if (!approval) {
+      toast(t("askUncertain"));
+      return refresh();
+    }
+
+    const deadline = approvalDeadline(approval);
+
+    if (deadline.state !== "active") {
+      toast(t(deadline.state === "expired" ? "askExpired" : "askInvalid"));
+      renderSheet();
+      return;
+    }
+
+    approvalInFlight.add(id);
+    renderSheet();
+
+    try {
+      const r = await approvalApi(
+        `/api/approvals/${encodeURIComponent(id)}/${answer === "yes" ? "confirm" : "decline"}`,
+        { method: "POST", body: "{}" }
+      );
+
+      if (r && r.expired === true) {
+        showApprovalResult(
+          approval, "expired", t("askExpired")
+        );
+      } else if (r && r.audit_blocked === true) {
+        showApprovalResult(
+          approval, "blocked",
+          r.error || t("askAuditBlocked")
+        );
+      } else if (r && r.blocked === true) {
+        showApprovalResult(
+          approval, "blocked",
+          r.reason
+            ? t("askBlockedReason")(r.reason)
+            : t("askBlocked")
+        );
+      } else if (r && r.error) {
+        showApprovalResult(
+          approval, "uncertain", r.error
+        );
+      } else if (r && r.ok === true) {
+        showApprovalResult(
+          approval,
+          answer === "yes" ? "approved" : "declined",
+          answer === "yes" ? t("askApproved") : t("askDeclined"),
+          4200
+        );
+      } else {
+        showApprovalResult(
+          approval, "uncertain", t("askUncertain")
+        );
+      }
+    } catch (e) {
+      if (e.message !== "auth") {
+        showApprovalResult(
+          approval, "uncertain", t("askUncertain")
+        );
+      }
+    } finally {
+      approvalUncertain.add(id);
+      try {
+        await refresh();
+      } finally {
+        approvalInFlight.delete(id);
+        renderSheet();
+      }
+    }
+
+    return;
   }
   if (el.dataset.press) {
     const r = await api("/api/demo/press", { method: "POST", body: JSON.stringify({ device_id: el.dataset.press, on: true }) }).catch(() => ({}));
@@ -623,6 +1354,18 @@ document.addEventListener("submit", async (ev) => {
   const r = await api("/api/chat", { method: "POST", body: JSON.stringify({ text }) }).catch(() => ({}));
   lastReply = r.reply || r.error || t("failed"); render(); refresh();
 });
+
+function invalidateApprovalConnection() {
+  approvalStatusHealthy = false;
+  lastApprovalStatusAt = null;
+  approvalServerTimeMs = null;
+  approvalClockAt = null;
+  lastAppliedRefresh = ++refreshSequence;
+  renderSheet();
+}
+
+window.addEventListener("offline", invalidateApprovalConnection);
+window.addEventListener("online", () => refresh());
 
 try {
   const es = new EventSource("/api/events");

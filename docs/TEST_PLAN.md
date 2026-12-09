@@ -100,3 +100,445 @@ executes them. Do not mark them PASS without evidence.
 - **Not verified in this run:** physical appliance operation,
   cloud deployment, browser behavior, and the separate intent-parser
   evaluation.
+
+## Level 2 Approval UI Safety Enhancement
+
+Date: 2026-12-06
+
+### Implementation
+
+- Display an individual countdown for each pending approval.
+- Reject missing, malformed, and expired approval deadlines.
+- Disable both approval buttons while a request is processing.
+- Prevent duplicate and conflicting approval submissions.
+- Preserve uncertain approval locks after communication failures.
+- Prevent older refresh responses from overwriting newer state.
+- Display approval, decline, expiry, and safety-block feedback.
+
+### Automated Verification
+
+Run:
+
+    node --test tests/test_approval_ui.cjs
+    python -m unittest discover -s tests -v
+
+| Test category | Passed | Failed |
+|---|---:|---:|
+| Approval deadline validation | 10 | 0 |
+| Approval and decline event handling | 7 | 0 |
+| Server refresh and recovery | 6 | 0 |
+| Python regression suite | 509 | 0 |
+| Total | 532 | 0 |
+
+Environment:
+- Windows 11
+- Python 3.13.17
+- Node.js 24.21.0
+
+Python regression runtime: 122.121 seconds.
+
+### Manual Browser Verification
+
+Environment: local mock simulator, oven scenario,
+LLM disabled, no real LG device connection.
+
+Observed results:
+- Level 2 approval sheet displayed correctly.
+- Individual countdowns displayed for multiple requests.
+- Remaining time decreased during observation.
+- Approval success feedback displayed correctly.
+- Decline success feedback displayed correctly.
+- Approval sheet disappeared after the waiting period.
+- Normal Home interface remained accessible.
+
+### Verification Limitations
+
+- JavaScript tests use mocked API responses and UI dependencies.
+- Visual button disabling during processing was not directly observed.
+- The exact expiry transition was not directly observed.
+- Different simultaneous approval deadlines were not manually tested.
+- Real appliance execution and AWS deployment were not tested.
+- Intent evaluation and simulated-week evaluation were not rerun.
+- JavaScript tests were executed locally, not through GitHub Actions.
+
+## Level 2 Approval Connection Safety and Result Feedback
+
+Date: 2026-12-07
+
+### Connection Safety Improvements
+
+- Block approval and decline requests when server status
+  is unavailable or outdated.
+- Require verified approval status before accepting answers.
+- Apply a 10-second approval status freshness threshold.
+- Restore approval availability after a valid status update,
+  subject to existing deadline and uncertainty checks.
+- Prevent older successful responses from overriding
+  newer connection failures.
+
+### Approval Result Feedback Improvements
+
+- Display recent approval results alongside existing
+  toast notifications.
+- Distinguish approved, declined, blocked, expired,
+  and unverified outcomes.
+- Retain up to three recent results, newest first.
+- Display request descriptions, result messages,
+  and local processing times in English format.
+- Allow users to clear recent results.
+- Keep result history in page memory, separate from
+  the persistent server audit trail.
+- Update browser asset cache versions.
+
+### Automated Verification
+
+Run:
+
+    node --check app/web/hub/hub.js
+    node --test tests/test_approval_ui.cjs
+    python -m unittest discover -s tests -v
+
+| Test category | Passed | Failed |
+|---|---:|---:|
+| Existing approval UI safety tests | 23 | 0 |
+| Connection safety tests | 10 | 0 |
+| Approval result feedback tests | 10 | 0 |
+| Python regression suite | 509 | 0 |
+| Total | 552 | 0 |
+
+Environment:
+- Windows 11
+- Python 3.13.17
+- Node.js 24.21.0
+
+Python regression runtime: 112.448 seconds.
+
+### Manual Browser Verification
+
+Environment: local mock simulator, oven scenario,
+LLM disabled, no real LG device connection.
+
+Observed results:
+- Level 2 approval requests displayed correctly.
+- Approval and decline result cards displayed correctly.
+- Recent results remained visible after toast notifications.
+- Newest results appeared first.
+- Previous results remained visible.
+- Clear button removed the result panel.
+- New results appeared again after clearing.
+- Processing times displayed in English format.
+- Browser reload cleared the temporary result history.
+- Home interface remained accessible.
+
+### Verification Limitations
+
+- JavaScript tests use mocked API responses and UI dependencies.
+- The three-result retention limit was verified automatically,
+  not manually in the browser.
+- Connection failure and stale-status behavior were verified
+  through automated tests, not manual network interruption.
+- Server audit persistence after clearing UI results was
+  not independently verified in the browser.
+- Real appliance execution and AWS deployment were not tested.
+- Intent and simulated-week evaluations were not rerun.
+- GitHub Actions integration remains pending.
+
+## Level 2 Compact Approval UI and Recommendation Evidence
+
+Date: 2026-12-07
+
+### Design Objectives
+
+- Reduce cognitive load and approval fatigue.
+- Present essential information at a glance.
+- Minimize unnecessary text and scrolling.
+- Preserve individual approval decisions and safety warnings.
+- Apply progressive disclosure to recommendation evidence.
+
+### UI Improvements
+
+- Group approval requests by risk type.
+- Display current risk scores and relevant context tags.
+- Use device-specific icons and action-specific buttons.
+- Combine device names and recommendation purposes.
+- Display essential safety warnings outside expandable details.
+- Provide expandable recommendation evidence.
+- Distinguish current risk scores from scores when proposed.
+- Place countdowns alongside collapsed evidence controls.
+- Reduce card spacing and unnecessary text.
+- Maintain existing font sizes and button touch targets.
+- Preserve individual approval deadlines and safety checks.
+- Update browser asset cache versions.
+
+### Backend Improvements
+
+- Include candidate recommendation reasons in serialized data.
+- Preserve recommendation evidence in approval requests.
+- Preserve empty reasons without inventing evidence.
+- Keep existing approval authorization logic unchanged.
+
+### Automated Verification
+
+Run:
+
+    node --check app/web/hub/hub.js
+    node --test tests/test_approval_ui.cjs
+    python -m unittest discover -s tests -v
+
+| Test category | Passed | Failed |
+|---|---:|---:|
+| Existing approval UI safety tests | 23 | 0 |
+| Connection safety tests | 10 | 0 |
+| Approval result feedback tests | 10 | 0 |
+| Compact approval data tests | 12 | 0 |
+| Compact approval HTML tests | 8 | 0 |
+| Live risk context tests | 8 | 0 |
+| Existing Python regression suite | 509 | 0 |
+| Approval evidence tests | 3 | 0 |
+| Total | 583 | 0 |
+
+Environment:
+- Windows 11
+- Python 3.13.17
+- Node.js 24.21.0
+
+Final test runtimes:
+- Python: 137.839 seconds.
+- JavaScript: 250.9979 milliseconds.
+
+### Manual Browser Verification
+
+Environment: local mock simulator, oven scenario,
+LLM disabled, no real LG device connection.
+
+Observed results:
+- Multiple approval requests were grouped by risk type.
+- Current risk scores and context tags displayed correctly.
+- Device-specific icons and action labels displayed correctly.
+- Essential safety warnings remained visible.
+- Backend recommendation evidence displayed correctly.
+- Risk scores when proposed displayed correctly.
+- Individual countdowns updated correctly.
+- Expanded evidence remained open during periodic updates.
+- Collapsing evidence reduced the card height.
+- Individual approval and decline actions worked correctly.
+- Approval and decline result cards displayed correctly.
+- Expired requests disappeared after the waiting period.
+- Compact layout reduced unnecessary text and scrolling.
+- Final browser verification checklist: 6 of 6 passed.
+
+### Design Iteration
+
+The initial compact layout was reviewed in the browser.
+Although the information was understandable, individual
+approval cards occupied too much vertical space.
+
+A second iteration combined related information, shortened
+nonessential text, and placed evidence controls and countdowns
+on the same row when space allowed.
+
+The revised layout improved visibility of multiple requests
+while preserving essential safety information, readable text,
+and individual approval controls.
+
+### Verification Limitations
+
+- JavaScript tests use mocked API responses and UI dependencies.
+- Card height reduction was not quantitatively measured.
+- Scrolling may still be required on smaller screens.
+- Usability improvements were not validated with external users.
+- Recommendation evidence reflects conditions when proposed.
+- Estimated appliance values are based on policy rules,
+  not independent physical measurements.
+- Connection interruption was not manually tested.
+- Exact deadline-transition button disabling was not observed.
+- Real appliance execution and AWS deployment were not tested.
+- Intent and simulated-week evaluations were not rerun.
+- Formal accessibility verification remains pending.
+- GitHub Actions integration remains pending.
+
+## Level 2 Approval Accessibility
+
+**Date:** 2026-12-07
+
+### Objective
+
+Improve keyboard accessibility and assistive technology
+support while preserving per-action approval safety.
+
+### Implementation
+
+- Added descriptive accessible labels to approval buttons
+  and recommendation details.
+- Identified the approval sheet as a non-modal dialog.
+- Preserved keyboard focus during approval sheet updates.
+- Prevented focus from automatically moving to another
+  approval button when a request disappears.
+- Restored focus to the current navigation tab when
+  all approval requests were removed.
+- Added state-based live announcements without announcing
+  every countdown tick.
+- Added textual risk levels alongside risk colors.
+
+### Automated Test Results
+
+| Test suite | Passed | Failed |
+|---|---:|---:|
+| Python regression tests | 512 | 0 |
+| JavaScript approval UI tests | 94 | 0 |
+| Total | 606 | 0 |
+
+Added 23 JavaScript accessibility tests covering risk
+labels, accessible action names, focus management,
+and state-based announcements.
+
+### Manual Verification
+
+Environment: Windows 11, local mock-device backend.
+
+- PASS: High risk level displayed with text and color.
+- PASS: Tab and Shift+Tab keyboard navigation.
+- PASS: Visible keyboard focus indicators.
+- PASS: Focus retained during periodic updates.
+- PASS: Approval countdown updates.
+- PASS: Expired requests removed from the approval sheet.
+- PASS: Requests declined using the Enter key.
+- PASS: No automatic focus transfer to another
+  device's approval button.
+- PASS: Focus returned to the current navigation tab
+  after all requests were removed.
+- PASS: Other navigation tabs remained accessible
+  while approvals were pending.
+- PASS: Pending requests and countdowns remained
+  available during navigation.
+
+### Limitations
+
+- Actual screen reader speech output was not verified.
+- An intermittent keyboard selection issue resolved
+  during testing, but its cause was not established.
+- Automated accessibility tests use mocked DOM helpers.
+- Full WCAG compliance and cross-browser accessibility
+  were not evaluated.
+- No physical appliances or AWS deployment were tested.
+- GitHub Actions execution has not yet been verified.
+
+## Level 2 Approval UI Continuous Integration
+
+**Date:** 2026-12-07
+
+### Objective
+
+Automatically verify approval UI safety and accessibility
+when code changes are submitted.
+
+### Implementation
+
+- Extended the existing GitHub Actions workflow.
+- Added an independent approval-ui test job.
+- Configured Node.js 24 on Ubuntu and Windows.
+- Preserved the existing Python test matrix, intent parser
+  evaluation, and server smoke tests.
+- Retained the existing workflow triggers.
+- No additional third-party project dependencies required.
+
+### Test Command
+
+    node --test tests/test_approval_ui.cjs
+
+### Verification Status
+
+- Local JavaScript tests: 94 passed, 0 failed.
+- Local Python regression tests: 512 passed, 0 failed.
+- GitHub Actions execution: pending remote verification.
+
+### Limitations
+
+- Cross-platform CI results have not yet been verified.
+- Automated tests do not replace browser-based accessibility
+  or physical appliance verification.
+
+## Level 2 Approval Timing, Network Recovery and Final Verification
+
+Date: 2026-12-08
+
+### Objective
+
+Improve approval safety under network interruptions,
+delayed responses, and inconsistent client clocks.
+Verify approval behavior across the UI, simulator,
+and audit trail.
+
+### Implementation
+
+- Use server-based time and a monotonic client clock
+  for approval expiration checks.
+- Apply a conservative one-second allowance for
+  server timestamp precision.
+- Block approval decisions when connection status
+  is unavailable or stale.
+- Invalidate approval status on browser offline events.
+- Require refreshed server status after reconnection.
+- Apply a 10-second timeout to approval requests
+  and related status requests.
+- Prevent automatic retries of uncertain decisions.
+- Reject outdated refresh responses.
+
+### Final Regression Results
+
+| Test suite | Passed | Failed |
+| --- | ---: | ---: |
+| Python | 512 | 0 |
+| JavaScript approval UI | 104 | 0 |
+| Total | 616 | 0 |
+
+Environment:
+- Windows 11
+- Python 3.13.17
+- Node.js 24.21.0
+- Local mock backend
+
+Execution time:
+- Python: 153.602 seconds
+- JavaScript: 328.6714 milliseconds
+
+### Manual Verification
+
+| Verification item | Result |
+| --- | --- |
+| Approval buttons disabled during offline mode | PASS |
+| Approval availability restored after reconnection | PASS |
+| Dryer approval and simulator power change | PASS |
+| Cooktop decline and simulator power remains off | PASS |
+| Completed requests removed from pending approvals | PASS |
+| Approval result feedback displayed | PASS |
+| Mobile emulation card scrolling | PASS |
+| Mobile evidence expansion and collapse | PASS |
+| Approval confirmation audit record | PASS |
+| Action intent and execution audit records | PASS |
+| Decline and blocked action audit records | PASS |
+| Activity view consistent with audit records | PASS |
+
+### Findings and Limitations
+
+- CLI scenario initialization directly calls
+  sensors.apply_scenario(), while browser scenario
+  reset also synchronizes mock devices.
+  This is a likely cause of the observed simulator
+  and mock adapter state mismatch.
+  No backend change was made for this finding.
+- Approval cards can obscure device content on
+  smaller screens.
+- The 10-second freshness and timeout thresholds
+  are provisional engineering choices.
+- A client-side timeout does not guarantee
+  cancellation of server-side execution.
+- Actual request timeout and near-expiry behavior
+  were not manually verified in the browser.
+- Terminal character encoding inconsistency was
+  observed; its exact cause was not confirmed.
+- Mobile testing used browser emulation rather
+  than physical mobile devices.
+- Real appliances and AWS were not tested.
+- GitHub Actions is disabled in the repository;
+  remote CI execution remains unverified.
