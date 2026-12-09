@@ -542,3 +542,116 @@ Execution time:
 - Real appliances and AWS were not tested.
 - GitHub Actions is disabled in the repository;
   remote CI execution remains unverified.
+
+## Scenario Synchronization and Level 2 Approval Usability
+
+### Implementation
+
+- Unified CLI scenario loading and mock device synchronization
+  through ProactiveEngine.load_scenario().
+- Preserved the existing scenario reset behavior.
+- Restricted scenario device synchronization to the mock backend.
+- Moved the Level 2 approval panel from the bottom overlay
+  to a sticky position below the application header.
+- Added a collapsible approval panel with pending request count
+  and nearest expiration time.
+- Preserved the collapsed state across periodic refreshes
+  and tab navigation.
+- Automatically expanded the panel when a new approval arrived.
+- Preserved individual approval controls, safety warnings,
+  recommendation evidence, and result feedback.
+- Improved focus restoration for the collapsible panel.
+- Prioritized connection errors over deadline errors
+  when approval status is unavailable.
+- Used a shared message state for visible status messages
+  and accessibility announcements.
+- Preserved existing fail-closed approval conditions.
+
+### Automated Verification
+
+Environment: Windows 11, Python 3.13, Node.js 24.
+
+Python:
+- Existing regression tests: 512
+- New scenario synchronization tests: 6
+- Total: 518 passed, 0 failed
+- Runtime: 106.359 seconds
+
+JavaScript:
+- Existing approval UI tests: 104
+- New collapsible panel tests: 12
+- New message priority tests: 8
+- Total: 124 passed, 0 failed
+- Runtime: 398.5976 milliseconds
+
+Combined result: 642 tests passed, 0 failed.
+
+### Manual Browser Verification
+
+Environment: local mock backend, LLM disabled.
+
+- Verified that the oven scenario initialized the mock dryer
+  in the running state.
+- Verified dryer shutdown through an approved Level 2 request.
+- Confirmed the approval panel appeared at the top of the UI.
+- Verified collapse and expansion behavior.
+- Verified countdown updates while the panel was collapsed.
+- Confirmed collapsed state persisted during refreshes
+  and navigation to the Devices tab.
+- Confirmed improved visibility of the device list.
+- Verified individual approval and decline operations.
+- Confirmed approval results appeared after processing.
+- Checked expanded and collapsed layouts using Chrome
+  mobile emulation.
+- Simulated network disconnection using Chrome DevTools.
+- Confirmed approval and decline controls were disabled.
+- Verified connection recovery restored active controls.
+- Corrected misleading invalid-deadline messages during
+  network disconnection and verified the updated UI.
+
+### Approval Expiration and Audit Verification
+
+Test scenario: oven, December 10, 2026.
+
+Two Level 2 requests were allowed to expire without approval.
+
+1. Dryer shutdown:
+   - Approval ID: ba4f3178d8
+   - Final mock device state: power = true
+   - Audit records: 403, 405, 406
+
+2. Cooktop preheating:
+   - Approval ID: 0a306fc9b7
+   - Final mock device state: power = false
+   - Audit records: 404, 407, 408
+
+Both requests recorded approval.proposed, approval.expired,
+and action.blocked events.
+
+No action.executed event associated with either approval ID
+was found in the inspected audit records.
+
+The pending approval queue was empty after expiration.
+The approval panel disappeared and the quiet period was shown.
+
+Result: PASS. Both mock devices retained their original
+power states without user authorization.
+
+### Verification Scope and Limitations
+
+- All manual device tests used the local mock backend.
+- Real appliances and AWS deployment were not tested.
+- Mobile verification used browser emulation rather than
+  physical smartphones.
+- Detailed horizontal overflow checks remain outstanding.
+- The expanded panel may require internal scrolling when
+  multiple approval requests are present.
+- Existing keyboard accessibility behavior was retained
+  and covered by automated tests. Additional manual keyboard
+  testing was deferred in favor of mobile usability.
+- Screen reader testing was not performed.
+- Exact near-expiration submission races and actual browser
+  request timeouts were not manually verified.
+- Automatic expansion for newly arriving requests was
+  verified through automated tests.
+- Remote CI execution was not verified.

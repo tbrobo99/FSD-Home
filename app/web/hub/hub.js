@@ -866,6 +866,10 @@ function captureApprovalFocus(sheet) {
 
   if (!active || !sheet.contains(active)) return null;
 
+  if (active.id === "approvalPanelToggle") {
+    return { type: "toggle" };
+  }
+
   const row = active.closest("[data-approval-id]");
 
   if (!row) return { type: "sheet" };
@@ -910,7 +914,14 @@ function restoreApprovalFocus(sheet, saved) {
     target = row.querySelector("summary");
   }
 
-  (target || sheet).focus();
+  const toggle = sheet.querySelector("#approvalPanelToggle");
+
+  if (saved.type === "toggle" || approvalPanelCollapsed) {
+    (toggle || sheet).focus();
+    return;
+  }
+
+  (target || toggle || sheet).focus();
 }
 
 /* Announce meaningful approval state changes without reading every countdown tick. */
@@ -959,8 +970,63 @@ function updateApprovalAnnouncements(list, states) {
   }
 }
 
+/* Preserve the user's panel preference between refreshes. */
+let approvalPanelCollapsed = false;
+let previousApprovalIds = new Set();
+
+function syncApprovalPanelState(list) {
+  const ids = new Set(list.map((a) => String(a.id)));
+
+  if (!ids.size ||
+      [...ids].some((id) => !previousApprovalIds.has(id))) {
+    approvalPanelCollapsed = false;
+  }
+
+  previousApprovalIds = ids;
+}
+
+function approvalPanelSummary(list) {
+  if (!approvalStatusFresh()) {
+    return t(approvalStatusHealthy
+      ? "askStatusStale"
+      : "askConnectionLost");
+  }
+
+  const deadlines = list.map((a) => approvalDeadline(a));
+
+  if (deadlines.some((d) => d.state === "invalid")) {
+    return t("askInvalid");
+  }
+
+  if (deadlines.some((d) => d.state === "expired")) {
+    return t("askExpired");
+  }
+
+  const active = deadlines.filter((d) => d.state === "active");
+
+  if (!active.length) return "Approval time unavailable";
+
+  const seconds = Math.min(...active.map((d) => d.seconds));
+  const mmss = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+
+  return `Next expiry in ${mmss}`;
+}
+
+/* Keep approval messages consistent with connection availability. */
+function approvalMessageState(busy, uncertain, fresh, healthy, deadline) {
+  if (busy) return "askProcessing";
+  if (uncertain) return "askUncertain";
+  if (!fresh) {
+    return healthy ? "askStatusStale" : "askConnectionLost";
+  }
+  if (deadline.state === "invalid") return "askInvalid";
+  if (deadline.state === "expired") return "askExpired";
+  return "active";
+}
+
 function renderSheet() {
   const list = (pro && pro.pending_approvals) || [];
+  syncApprovalPanelState(list);
   const sheet = $("#sheet"), scrim = $("#scrim");
   const savedFocus = captureApprovalFocus(sheet);
   const announcementStates = new Map();
@@ -984,15 +1050,40 @@ function renderSheet() {
   if (sheet.dataset.sig !== sig) {
     sheet.dataset.sig = sig;
 
-    sheet.innerHTML = `<i class="grab"></i>
+    sheet.innerHTML = `
       <div class="approval-sheet-heading">
-        <h2 id="approvalSheetTitle">Approval required</h2>
-        <span class="small muted">
-          ${list.length} ${list.length === 1 ? "request" : "requests"}
-        </span>
+        <h2 id="approvalSheetTitle" style="width:100%">
+          <button type="button" id="approvalPanelToggle"
+                  class="approval-toggle"
+                  aria-expanded="true"
+                  aria-controls="approvalPanelBody">
+            <span class="approval-toggle-text">
+              Approval required (${list.length})
+              <span class="approval-toggle-summary"
+                    id="approvalPanelSummary"></span>
+            </span>
+            ${ico("i-down")}
+          </button>
+        </h2>
       </div>
-      ${groups.map(approvalGroupHtml).join("")}`;
+      <div class="approval-panel-body" id="approvalPanelBody">
+        ${groups.map(approvalGroupHtml).join("")}
+      </div>`;
+
+    sheet.querySelector("#approvalPanelToggle")
+      .addEventListener("click", () => {
+        approvalPanelCollapsed = !approvalPanelCollapsed;
+        renderSheet();
+      });
   }
+
+  const toggle = sheet.querySelector("#approvalPanelToggle");
+  const panelBody = sheet.querySelector("#approvalPanelBody");
+  const panelSummary = sheet.querySelector("#approvalPanelSummary");
+
+  toggle.setAttribute("aria-expanded", String(!approvalPanelCollapsed));
+  panelBody.hidden = approvalPanelCollapsed;
+  panelSummary.textContent = approvalPanelSummary(list);
 
   updateApprovalRiskContext(sheet, groups);
 
@@ -1012,36 +1103,16 @@ function renderSheet() {
 
     const status = row.querySelector(".ask-status");
 
-    const announcementState = busy
-      ? "askProcessing"
-      : uncertain
-        ? "askUncertain"
-        : deadline.state === "invalid"
-          ? "askInvalid"
-          : deadline.state === "expired"
-            ? "askExpired"
-            : !fresh
-              ? (approvalStatusHealthy
-                ? "askStatusStale"
-                : "askConnectionLost")
-              : "active";
+    const announcementState = approvalMessageState(
+      busy, uncertain, fresh, approvalStatusHealthy, deadline
+    );
 
     announcementStates.set(
       String(a.id), announcementState
     );
 
-    if (busy) {
-      status.textContent = t("askProcessing");
-    } else if (uncertain) {
-      status.textContent = t("askUncertain");
-    } else if (deadline.state === "invalid") {
-      status.textContent = t("askInvalid");
-    } else if (deadline.state === "expired") {
-      status.textContent = t("askExpired");
-    } else if (!fresh) {
-      status.textContent = t(approvalStatusHealthy
-        ? "askStatusStale"
-        : "askConnectionLost");
+    if (announcementState !== "active") {
+      status.textContent = t(announcementState);
     } else {
       const seconds = deadline.seconds;
       const mmss = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;

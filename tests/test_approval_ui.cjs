@@ -1261,6 +1261,9 @@ function createApprovalFocusHarness() {
 
   const currentTab = focusable();
   const outside = focusable();
+  const toggle = focusable({
+    id: "approvalPanelToggle"
+  });
 
   function createRow(id) {
     const row = {
@@ -1303,6 +1306,7 @@ function createApprovalFocusHarness() {
 
     contains(element) {
       return element === this ||
+        element === toggle ||
         rows.some(row =>
           [row.yes, row.no, row.details].includes(element)
         );
@@ -1313,12 +1317,20 @@ function createApprovalFocusHarness() {
         ? rows : [];
     },
 
+    querySelector(selector) {
+      return selector === "#approvalPanelToggle"
+        ? toggle : null;
+    },
+
     closest() {
       return null;
     }
   });
 
-  const ctx = vm.createContext({ document });
+  const ctx = vm.createContext({
+    document,
+    approvalPanelCollapsed: false
+  });
 
   const start = source.indexOf(
     "function captureApprovalFocus("
@@ -1334,7 +1346,7 @@ function createApprovalFocusHarness() {
 
   return {
     ctx, document, sheet, rows,
-    first, second, outside, currentTab,
+    first, second, outside, currentTab, toggle,
     createRow
   };
 }
@@ -1416,7 +1428,7 @@ test("focus restores the recommendation details control", () => {
   );
 });
 
-test("focus falls back to sheet when approval button is disabled", () => {
+test("focus falls back to toggle when approval button is disabled", () => {
   const h = createApprovalFocusHarness();
 
   h.first.yes.focus();
@@ -1427,7 +1439,7 @@ test("focus falls back to sheet when approval button is disabled", () => {
 
   h.ctx.restoreApprovalFocus(h.sheet, saved);
 
-  assert.equal(h.document.activeElement, h.sheet);
+  assert.equal(h.document.activeElement, h.toggle);
 });
 
 test("focus never selects another approval when a request disappears", () => {
@@ -1441,7 +1453,7 @@ test("focus never selects another approval when a request disappears", () => {
 
   h.ctx.restoreApprovalFocus(h.sheet, saved);
 
-  assert.equal(h.document.activeElement, h.sheet);
+  assert.equal(h.document.activeElement, h.toggle);
 
   assert.notEqual(
     h.document.activeElement,
@@ -1878,4 +1890,223 @@ test("Approval API clears timer after network failure", async () => {
   );
 
   assert.deepEqual(h.cleared, [1]);
+});
+
+// Collapsible top approval panel.
+
+function createApprovalPanelHarness() {
+  const ctx = vm.createContext({
+    approvalStatusHealthy: true,
+    approvalStatusFresh: () => true,
+    approvalDeadline: a => a.deadline,
+    t: key => key
+  });
+
+  const start = source.indexOf(
+    "let approvalPanelCollapsed = false;"
+  );
+  const end = source.indexOf(
+    "function renderSheet()", start
+  );
+
+  assert.ok(start >= 0 && end > start);
+  vm.runInContext(source.slice(start, end), ctx);
+
+  return {
+    ctx,
+    sync: list => ctx.syncApprovalPanelState(list),
+    collapse: () => vm.runInContext(
+      "approvalPanelCollapsed = true", ctx
+    ),
+    collapsed: () => vm.runInContext(
+      "approvalPanelCollapsed", ctx
+    )
+  };
+}
+
+test("approval panel initially expands for a new request", () => {
+  const h = createApprovalPanelHarness();
+  h.sync([{ id: "a" }]);
+  assert.equal(h.collapsed(), false);
+});
+
+test("approval panel stays collapsed across refreshes", () => {
+  const h = createApprovalPanelHarness();
+  h.sync([{ id: "a" }]);
+  h.collapse();
+  h.sync([{ id: "a" }]);
+  h.sync([{ id: "a" }]);
+  assert.equal(h.collapsed(), true);
+});
+
+test("new approval automatically expands the panel", () => {
+  const h = createApprovalPanelHarness();
+  h.sync([{ id: "a" }]);
+  h.collapse();
+  h.sync([{ id: "a" }, { id: "b" }]);
+  assert.equal(h.collapsed(), false);
+});
+
+test("removing one request preserves collapsed state", () => {
+  const h = createApprovalPanelHarness();
+  h.sync([{ id: "a" }, { id: "b" }]);
+  h.collapse();
+  h.sync([{ id: "b" }]);
+  assert.equal(h.collapsed(), true);
+});
+
+test("empty approval queue resets collapsed state", () => {
+  const h = createApprovalPanelHarness();
+  h.sync([{ id: "a" }]);
+  h.collapse();
+  h.sync([]);
+  assert.equal(h.collapsed(), false);
+});
+
+test("approval summary displays nearest expiry", () => {
+  const h = createApprovalPanelHarness();
+  const result = h.ctx.approvalPanelSummary([
+    { deadline: { state: "active", seconds: 272 } },
+    { deadline: { state: "active", seconds: 305 } }
+  ]);
+  assert.equal(result, "Next expiry in 4:32");
+});
+
+test("approval summary warns when status is stale", () => {
+  const h = createApprovalPanelHarness();
+  h.ctx.approvalStatusFresh = () => false;
+  assert.equal(
+    h.ctx.approvalPanelSummary([]),
+    "askStatusStale"
+  );
+});
+
+test("approval summary warns when connection is lost", () => {
+  const h = createApprovalPanelHarness();
+  h.ctx.approvalStatusFresh = () => false;
+  h.ctx.approvalStatusHealthy = false;
+  assert.equal(
+    h.ctx.approvalPanelSummary([]),
+    "askConnectionLost"
+  );
+});
+
+test("approval summary warns about invalid deadlines", () => {
+  const h = createApprovalPanelHarness();
+  assert.equal(
+    h.ctx.approvalPanelSummary([
+      { deadline: { state: "invalid" } }
+    ]),
+    "askInvalid"
+  );
+});
+
+test("approval summary warns about expired requests", () => {
+  const h = createApprovalPanelHarness();
+  assert.equal(
+    h.ctx.approvalPanelSummary([
+      { deadline: { state: "expired" } }
+    ]),
+    "askExpired"
+  );
+});
+
+test("focus restores the approval panel toggle", () => {
+  const h = createApprovalFocusHarness();
+  h.toggle.focus();
+  const saved = h.ctx.captureApprovalFocus(h.sheet);
+  assert.equal(saved.type, "toggle");
+  h.outside.focus();
+  h.ctx.restoreApprovalFocus(h.sheet, saved);
+  assert.equal(h.document.activeElement, h.toggle);
+});
+
+test("collapsed panel restores focus to visible toggle", () => {
+  const h = createApprovalFocusHarness();
+  h.first.yes.focus();
+  const saved = h.ctx.captureApprovalFocus(h.sheet);
+  h.ctx.approvalPanelCollapsed = true;
+  h.ctx.restoreApprovalFocus(h.sheet, saved);
+  assert.equal(h.document.activeElement, h.toggle);
+});
+
+// Approval status message priority.
+
+function loadApprovalMessageState() {
+  const ctx = vm.createContext({});
+  const start = source.indexOf(
+    "function approvalMessageState("
+  );
+  const end = source.indexOf(
+    "function renderSheet()", start
+  );
+
+  assert.ok(start >= 0 && end > start);
+  vm.runInContext(source.slice(start, end), ctx);
+
+  return ctx.approvalMessageState;
+}
+
+test("connection loss takes priority over invalid deadline", () => {
+  const state = loadApprovalMessageState();
+  assert.equal(
+    state(false, false, false, false, { state: "invalid" }),
+    "askConnectionLost"
+  );
+});
+
+test("stale status takes priority over invalid deadline", () => {
+  const state = loadApprovalMessageState();
+  assert.equal(
+    state(false, false, false, true, { state: "invalid" }),
+    "askStatusStale"
+  );
+});
+
+test("connection loss takes priority over expired deadline", () => {
+  const state = loadApprovalMessageState();
+  assert.equal(
+    state(false, false, false, false, { state: "expired" }),
+    "askConnectionLost"
+  );
+});
+
+test("fresh connection reports invalid deadline", () => {
+  const state = loadApprovalMessageState();
+  assert.equal(
+    state(false, false, true, true, { state: "invalid" }),
+    "askInvalid"
+  );
+});
+
+test("fresh connection reports expired deadline", () => {
+  const state = loadApprovalMessageState();
+  assert.equal(
+    state(false, false, true, true, { state: "expired" }),
+    "askExpired"
+  );
+});
+
+test("processing message takes priority over connection loss", () => {
+  const state = loadApprovalMessageState();
+  assert.equal(
+    state(true, false, false, false, { state: "invalid" }),
+    "askProcessing"
+  );
+});
+
+test("uncertain result takes priority over connection loss", () => {
+  const state = loadApprovalMessageState();
+  assert.equal(
+    state(false, true, false, false, { state: "invalid" }),
+    "askUncertain"
+  );
+});
+
+test("fresh connection with valid deadline reports active status", () => {
+  const state = loadApprovalMessageState();
+  assert.equal(
+    state(false, false, true, true, { state: "active" }),
+    "active"
+  );
 });
