@@ -82,7 +82,7 @@ def main() -> None:
     engine = ProactiveEngine(adapter, cfg)
     agent.proactive = engine  # so /api/approvals can reach it
     if args.scenario:
-        engine.sensors.apply_scenario(args.scenario)
+        engine.load_scenario(args.scenario)
     engine.start()
 
     # A hosted copy gets its port from the platform and must listen on all
