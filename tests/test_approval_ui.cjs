@@ -304,6 +304,7 @@ function createRefreshHarness(handler) {
     serverSkewMs: 0,
     refreshSequence: 0,
     lastAppliedRefresh: 0,
+    approvalInFlight: new Set(),
     approvalUncertain: new Set(["approval_test"]),
     render: () => {},
     renderSheet: () => {},
@@ -2526,4 +2527,64 @@ test("Reloaded approval lock blocks confirm and decline", async () => {
   await h.click("no");
 
   assert.equal(h.calls.length, 0);
+});
+
+test("Restored approval lock survives failed server refresh", async () => {
+  const h = createRefreshHarness(async () => {
+    throw new Error("network unavailable");
+  });
+
+  h.sessionStorage.setItem(
+    "hub.approvalLocks",
+    JSON.stringify(["approval_test"])
+  );
+
+  h.approvalUncertain.clear();
+  h.restoreApprovalLocks();
+
+  assert.equal(await h.refresh(), false);
+  assert.equal(h.approvalUncertain.has("approval_test"), true);
+  assert.notEqual(
+    h.sessionStorage.getItem("hub.approvalLocks"), null
+  );
+});
+
+test("Restored approval remains locked while server reports it pending", async () => {
+  const h = createRefreshHarness(async () => ({
+    pending_approvals: [activeApproval()]
+  }));
+
+  h.sessionStorage.setItem(
+    "hub.approvalLocks",
+    JSON.stringify(["approval_test"])
+  );
+
+  h.approvalUncertain.clear();
+  h.restoreApprovalLocks();
+
+  assert.equal(await h.refresh(), true);
+  assert.equal(h.approvalUncertain.has("approval_test"), true);
+  assert.notEqual(
+    h.sessionStorage.getItem("hub.approvalLocks"), null
+  );
+});
+
+test("Server resolution removes restored approval lock from storage", async () => {
+  const h = createRefreshHarness(async () => ({
+    pending_approvals: []
+  }));
+
+  h.sessionStorage.setItem(
+    "hub.approvalLocks",
+    JSON.stringify(["approval_test"])
+  );
+
+  h.approvalUncertain.clear();
+  h.restoreApprovalLocks();
+
+  assert.equal(await h.refresh(), true);
+  assert.equal(h.approvalUncertain.size, 0);
+  assert.equal(
+    h.sessionStorage.getItem("hub.approvalLocks"), null
+  );
 });
