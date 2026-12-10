@@ -105,3 +105,38 @@ class ApprovalIntegrationTest(Base):
         self.assertTrue(
             self.engine.sensors.snapshot()["appliances"]["dryer"]["power"]
         )
+
+    def test_engine_restart_rejects_previous_dryer_approval(self):
+        approval = self._approval("stop_dryer")
+
+        restarted = self._engine()
+        restarted.load_scenario("oven")
+
+        result = restarted.confirm(approval.id)
+
+        self.assertFalse(result["ok"])
+        self.assertTrue(
+            self.adapter.get_state("dryer")["power"]
+        )
+
+    def test_engine_restart_requires_new_cooktop_approval(self):
+        previous = self._approval("preheat_cooktop")
+
+        restarted = self._engine()
+        restarted.load_scenario("oven")
+        restarted.tick()
+
+        current = next(
+            a for a in restarted.approvals.pending()
+            if a.action_kind == "preheat_cooktop"
+        )
+
+        self.assertNotEqual(previous.id, current.id)
+        self.assertFalse(restarted.confirm(previous.id)["ok"])
+        self.assertFalse(
+            self.adapter.get_state("cooktop")["power"]
+        )
+        self.assertIn(
+            current.id,
+            {a.id for a in restarted.approvals.pending()}
+        )
