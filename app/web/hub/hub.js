@@ -21,6 +21,44 @@ let lastReply = "";
 let serverSkewMs = 0;   // server-local clock minus phone clock (deadlines are server-local)
 const approvalInFlight = new Set();
 const approvalUncertain = new Set();
+
+const APPROVAL_LOCK_STORAGE_KEY = "hub.approvalLocks";
+
+function restoreApprovalLocks() {
+  try {
+    const saved = JSON.parse(
+      sessionStorage.getItem(APPROVAL_LOCK_STORAGE_KEY) || "[]"
+    );
+    if (!Array.isArray(saved)) return;
+    for (const id of saved) {
+      if (typeof id === "string" && id.length > 0) {
+        approvalUncertain.add(id);
+      }
+    }
+  } catch (_) {
+    // Storage may be unavailable or contain invalid data.
+  }
+}
+
+function persistApprovalLocks() {
+  try {
+    const ids = [...new Set([
+      ...approvalInFlight,
+      ...approvalUncertain
+    ])];
+    if (ids.length) {
+      sessionStorage.setItem(
+        APPROVAL_LOCK_STORAGE_KEY, JSON.stringify(ids)
+      );
+    } else {
+      sessionStorage.removeItem(APPROVAL_LOCK_STORAGE_KEY);
+    }
+  } catch (_) {
+    // Keep the in-memory safety locks if storage fails.
+  }
+}
+
+restoreApprovalLocks();
 let refreshSequence = 0;
 let lastAppliedRefresh = 0;
 
@@ -1197,6 +1235,7 @@ async function refresh() {
       for (const id of approvalUncertain) {
         if (!p.pending_approvals.some((a) => String(a.id) === id)) {
           approvalUncertain.delete(id);
+          persistApprovalLocks();
         }
       }
     }
@@ -1304,6 +1343,7 @@ document.addEventListener("click", async (ev) => {
     }
 
     approvalInFlight.add(id);
+    persistApprovalLocks();
     renderSheet();
 
     try {
@@ -1352,10 +1392,12 @@ document.addEventListener("click", async (ev) => {
       }
     } finally {
       approvalUncertain.add(id);
+      persistApprovalLocks();
       try {
         await refresh();
       } finally {
         approvalInFlight.delete(id);
+        persistApprovalLocks();
         renderSheet();
       }
     }

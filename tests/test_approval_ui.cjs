@@ -84,6 +84,26 @@ test("Numeric deadline is rejected", () => {
   }, now).state, "invalid");
 });
 
+function loadApprovalStorage(ctx) {
+  const values = new Map();
+
+  ctx.sessionStorage = {
+    getItem: key => values.get(key) ?? null,
+    setItem: (key, value) => values.set(key, value),
+    removeItem: key => values.delete(key)
+  };
+
+  const start = source.indexOf(
+    "const APPROVAL_LOCK_STORAGE_KEY"
+  );
+  const end = source.indexOf(
+    "let refreshSequence", start
+  );
+
+  assert.ok(start >= 0 && end > start);
+  vm.runInContext(source.slice(start, end), ctx);
+}
+
 function loadApprovalStatus(ctx) {
   ctx.performance = require("node:perf_hooks").performance;
   const start = source.indexOf("const APPROVAL_STATUS_MAX_AGE_MS");
@@ -127,6 +147,7 @@ function createClickHarness(approval, apiHandler) {
   });
 
   loadApprovalStatus(ctx);
+  loadApprovalStorage(ctx);
   ctx.approvalApi = (...args) => ctx.api(...args);
   vm.runInContext(source.slice(source.indexOf("function approvalDeadline("), source.indexOf("\nconst T = {")), ctx);
 
@@ -300,6 +321,7 @@ function createRefreshHarness(handler) {
   });
 
   loadApprovalStatus(ctx);
+  loadApprovalStorage(ctx);
   ctx.approvalApi = (...args) => ctx.api(...args);
 
   const start = source.indexOf("async function refresh()");
@@ -2375,4 +2397,133 @@ test("Timed-out approval remains uncertain and blocks resubmission", async () =>
 
   assert.equal(h.calls.length, 1);
   assert.deepEqual(timeoutHarness.cleared, [1]);
+});
+
+function createReloadHarness(storage) {
+  const ctx = vm.createContext({
+    approvalInFlight: new Set(),
+    approvalUncertain: new Set(),
+    sessionStorage: storage
+  });
+
+  const start = source.indexOf(
+    "const APPROVAL_LOCK_STORAGE_KEY"
+  );
+  const end = source.indexOf(
+    "let refreshSequence", start
+  );
+
+  vm.runInContext(source.slice(start, end), ctx);
+  return ctx;
+}
+
+function createSessionStorage() {
+  const values = new Map();
+
+  return {
+    getItem: key => values.get(key) ?? null,
+    setItem: (key, value) => values.set(key, value),
+    removeItem: key => values.delete(key)
+  };
+}
+
+test("In-flight approval lock survives page reload", () => {
+  const storage = createSessionStorage();
+  const first = createReloadHarness(storage);
+
+  first.approvalInFlight.add("approval_1");
+  first.persistApprovalLocks();
+
+  const reloaded = createReloadHarness(storage);
+
+  assert.equal(reloaded.approvalUncertain.has("approval_1"), true);
+  assert.equal(reloaded.approvalInFlight.size, 0);
+});
+
+test("Uncertain approval lock survives page reload", () => {
+  const storage = createSessionStorage();
+  const first = createReloadHarness(storage);
+
+  first.approvalUncertain.add("approval_2");
+  first.persistApprovalLocks();
+
+  const reloaded = createReloadHarness(storage);
+
+  assert.equal(reloaded.approvalUncertain.has("approval_2"), true);
+});
+
+test("Resolved approval lock is removed from storage", () => {
+  const storage = createSessionStorage();
+  const first = createReloadHarness(storage);
+
+  first.approvalUncertain.add("approval_3");
+  first.persistApprovalLocks();
+
+  first.approvalUncertain.delete("approval_3");
+  first.persistApprovalLocks();
+
+  const reloaded = createReloadHarness(storage);
+
+  assert.equal(reloaded.approvalUncertain.size, 0);
+  assert.equal(storage.getItem("hub.approvalLocks"), null);
+});
+
+test("Malformed stored approval locks do not crash UI", () => {
+  const storage = createSessionStorage();
+
+  storage.setItem("hub.approvalLocks", "invalid-json");
+
+  const ctx = createReloadHarness(storage);
+
+  assert.equal(ctx.approvalUncertain.size, 0);
+});
+
+test("Invalid stored approval IDs are ignored", () => {
+  const storage = createSessionStorage();
+
+  storage.setItem(
+    "hub.approvalLocks",
+    JSON.stringify([null, 123, "", "valid_id"])
+  );
+
+  const ctx = createReloadHarness(storage);
+
+  assert.equal(ctx.approvalUncertain.size, 1);
+  assert.equal(ctx.approvalUncertain.has("valid_id"), true);
+});
+
+test("Storage failure preserves in-memory approval locks", () => {
+  const storage = {
+    getItem() { throw new Error("Unavailable"); },
+    setItem() { throw new Error("Unavailable"); },
+    removeItem() { throw new Error("Unavailable"); }
+  };
+
+  const ctx = createReloadHarness(storage);
+
+  ctx.approvalInFlight.add("approval_4");
+
+  assert.doesNotThrow(() => ctx.persistApprovalLocks());
+  assert.equal(ctx.approvalInFlight.has("approval_4"), true);
+});
+
+test("Reloaded approval lock blocks confirm and decline", async () => {
+  const storage = createSessionStorage();
+  const first = createReloadHarness(storage);
+  const approval = activeApproval();
+
+  first.approvalInFlight.add(String(approval.id));
+  first.persistApprovalLocks();
+
+  const reloaded = createReloadHarness(storage);
+  const h = createClickHarness(approval, async () => ({ ok: true }));
+
+  for (const id of reloaded.approvalUncertain) {
+    h.ctx.approvalUncertain.add(id);
+  }
+
+  await h.click("yes");
+  await h.click("no");
+
+  assert.equal(h.calls.length, 0);
 });
