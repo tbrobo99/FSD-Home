@@ -1157,6 +1157,11 @@ function render() {
 }
 
 async function refresh() {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    invalidateApprovalConnection();
+    return false;
+  }
+
   const sequence = ++refreshSequence;
   const requestedAt = performance.now();
   try {
@@ -1169,6 +1174,10 @@ async function refresh() {
       tab === "home" || tab === "activity" ? approvalApi("/api/audit?limit=60").then((x) => x.audit).catch(() => null) : Promise.resolve(auditRows),
     ]);
     if (sequence <= lastAppliedRefresh) return false;
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      invalidateApprovalConnection();
+      return false;
+    }
     lastAppliedRefresh = sequence;
 
     const serverTimeValid = s && !s.error &&
@@ -1436,7 +1445,10 @@ function invalidateApprovalConnection() {
 }
 
 window.addEventListener("offline", invalidateApprovalConnection);
-window.addEventListener("online", () => refresh());
+window.addEventListener("online", () => {
+  invalidateApprovalConnection();
+  refresh();
+});
 
 try {
   const es = new EventSource("/api/events");

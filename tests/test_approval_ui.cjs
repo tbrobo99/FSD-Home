@@ -310,6 +310,18 @@ function createRefreshHarness(handler) {
   assert.ok(start >= 0 && end > start);
   vm.runInContext(source.slice(start, end), ctx);
 
+  const connectionStart = source.indexOf(
+    "function invalidateApprovalConnection("
+  );
+  const connectionEnd = source.indexOf(
+    "window.addEventListener", connectionStart
+  );
+
+  assert.ok(connectionStart >= 0 && connectionEnd > connectionStart);
+  vm.runInContext(
+    source.slice(connectionStart, connectionEnd), ctx
+  );
+
   return ctx;
 }
 
@@ -2109,4 +2121,258 @@ test("fresh connection with valid deadline reports active status", () => {
     state(false, false, true, true, { state: "active" }),
     "active"
   );
+});
+
+// Network transition safety regression tests.
+
+test("Offline refresh does not start API requests", async () => {
+  let calls = 0;
+
+  const h = createRefreshHarness(async () => {
+    return { pending_approvals: [] };
+  });
+
+  h.navigator = { onLine: false };
+  h.approvalApi = async () => {
+    calls++;
+    return {};
+  };
+
+  assert.equal(await h.refresh(), false);
+  assert.equal(calls, 0);
+  assert.equal(h.approvalStatusFresh(), false);
+});
+
+test("Response arriving offline cannot restore approval status", async () => {
+  const pending = [];
+
+  const h = createRefreshHarness(
+    () => new Promise(resolve => pending.push(resolve))
+  );
+
+  h.navigator = { onLine: true };
+
+  const request = h.refresh();
+
+  h.navigator.onLine = false;
+
+  pending[0]({ pending_approvals: [] });
+
+  assert.equal(await request, false);
+  assert.equal(h.approvalStatusFresh(), false);
+  assert.equal(h.approvalUncertain.has("approval_test"), true);
+});
+
+test("Offline response cannot enable approval after reconnection", async () => {
+  const pending = [];
+
+  const h = createRefreshHarness(
+    () => new Promise(resolve => pending.push(resolve))
+  );
+
+  h.navigator = { onLine: true };
+
+  const request = h.refresh();
+
+  h.navigator.onLine = false;
+
+  pending[0]({
+    pending_approvals: [activeApproval()]
+  });
+
+  await request;
+
+  h.navigator.onLine = true;
+
+  assert.equal(h.approvalStatusFresh(), false);
+});
+
+function loadNetworkEvents(h) {
+  const handlers = {};
+
+  h.window = {
+    addEventListener: (name, handler) => {
+      handlers[name] = handler;
+    }
+  };
+
+  const start = source.indexOf(
+    'window.addEventListener("offline"'
+  );
+  const end = source.indexOf(
+    "try {", start
+  );
+
+  assert.ok(start >= 0 && end > start);
+  vm.runInContext(source.slice(start, end), h);
+
+  return handlers;
+}
+
+test("Offline event invalidates an outstanding refresh", async () => {
+  const pending = [];
+  const h = createRefreshHarness(
+    () => new Promise(resolve => pending.push(resolve))
+  );
+
+  h.navigator = { onLine: true };
+  const events = loadNetworkEvents(h);
+  const request = h.refresh();
+
+  h.navigator.onLine = false;
+  events.offline();
+
+  pending[0]({ pending_approvals: [] });
+
+  assert.equal(await request, false);
+  assert.equal(h.approvalStatusFresh(), false);
+  assert.equal(h.approvalUncertain.has("approval_test"), true);
+});
+
+test("Online event requires a fresh server response", async () => {
+  const pending = [];
+  const h = createRefreshHarness(
+    () => new Promise(resolve => pending.push(resolve))
+  );
+
+  h.navigator = { onLine: true };
+  const events = loadNetworkEvents(h);
+
+  events.online();
+
+  assert.equal(h.approvalStatusFresh(), false);
+
+  pending[0]({ pending_approvals: [activeApproval()] });
+  await new Promise(resolve => setImmediate(resolve));
+
+  assert.equal(h.approvalStatusFresh(), true);
+});
+
+test("Repeated reconnection rejects responses from older connections", async () => {
+  const pending = [];
+  const h = createRefreshHarness(
+    () => new Promise(resolve => pending.push(resolve))
+  );
+
+  h.navigator = { onLine: true };
+  const events = loadNetworkEvents(h);
+
+  const older = h.refresh();
+
+  h.navigator.onLine = false;
+  events.offline();
+
+  h.navigator.onLine = true;
+  events.online();
+
+  h.navigator.onLine = false;
+  events.offline();
+
+  h.navigator.onLine = true;
+  events.online();
+
+  pending[0]({ pending_approvals: [] });
+  pending[1]({ pending_approvals: [] });
+
+  assert.equal(await older, false);
+  await new Promise(resolve => setImmediate(resolve));
+
+  assert.equal(h.approvalStatusFresh(), false);
+  assert.equal(h.approvalUncertain.has("approval_test"), true);
+
+  pending[2]({ pending_approvals: [activeApproval()] });
+  await new Promise(resolve => setImmediate(resolve));
+
+  assert.equal(h.approvalStatusFresh(), true);
+  assert.equal(h.approvalUncertain.has("approval_test"), true);
+});
+
+// Approval deadline boundary regression tests.
+
+test("Approval is active one millisecond before deadline", () => {
+  const result = deadline({
+    expires_at: "2026-12-06T12:00:00"
+  }, now - 1);
+
+  assert.equal(result.state, "active");
+  assert.equal(result.seconds, 1);
+});
+
+test("Approval is expired one millisecond after deadline", () => {
+  const result = deadline({
+    expires_at: "2026-12-06T12:00:00"
+  }, now + 1);
+
+  assert.equal(result.state, "expired");
+});
+
+test("Click at exact deadline sends no approval request", async () => {
+  const h = createClickHarness({
+    id: "approval_test",
+    expires_at: "2026-12-06T12:00:00"
+  }, async () => ({ ok: true }));
+
+  h.ctx.performance = { now: () => 5000 };
+
+  vm.runInContext(`
+    approvalStatusHealthy = true;
+    lastApprovalStatusAt = 5000;
+    approvalServerTimeMs = ${now};
+    approvalClockAt = 5000;
+  `, h.ctx);
+
+  await h.click("yes");
+
+  assert.equal(h.calls.length, 0);
+  assert.ok(h.messages.includes("askExpired"));
+});
+
+// Approval timeout integration regression test.
+
+test("Timed-out approval remains uncertain and blocks resubmission", async () => {
+  const h = createClickHarness(
+    activeApproval(),
+    (url, options) => new Promise((resolve, reject) => {
+      options.signal.addEventListener("abort", () => {
+        reject(new Error("Request aborted"));
+      });
+    })
+  );
+
+  const timeoutHarness = createApprovalTimeoutHarness(
+    (...args) => h.ctx.api(...args)
+  );
+
+  h.ctx.approvalApi = (...args) =>
+    timeoutHarness.ctx.approvalApi(...args);
+
+  const request = h.click("yes");
+
+  assert.equal(h.calls.length, 1);
+  assert.equal(
+    h.ctx.approvalInFlight.has("approval_test"), true
+  );
+
+  timeoutHarness.timeout();
+  await request;
+
+  assert.equal(
+    h.ctx.approvalInFlight.has("approval_test"), false
+  );
+  assert.equal(
+    h.ctx.approvalUncertain.has("approval_test"), true
+  );
+
+  const results = getApprovalResults(h);
+
+  assert.equal(results.length, 1);
+  assert.equal(results[0].state, "uncertain");
+  assert.ok(h.messages.includes("askUncertain"));
+  assert.equal(h.messages.includes("askApproved"), false);
+
+  await h.click("yes");
+  await h.click("no");
+
+  assert.equal(h.calls.length, 1);
+  assert.deepEqual(timeoutHarness.cleared, [1]);
 });

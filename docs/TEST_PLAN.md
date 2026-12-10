@@ -655,3 +655,66 @@ power states without user authorization.
 - Automatic expansion for newly arriving requests was
   verified through automated tests.
 - Remote CI execution was not verified.
+
+## Network Reconnection and Approval Edge-Case Verification
+
+Date: 2026-12-11
+
+### Implementation
+
+- Prevented refresh API requests while the browser is offline.
+- Rejected refresh responses received during offline periods.
+- Invalidated previous approval status and outstanding refresh
+  sequences when the browser reconnects.
+- Required a fresh, valid server response before restoring
+  approval eligibility.
+- Preserved uncertain approval locks across network transitions.
+
+### Automated Regression Tests
+
+Added 10 JavaScript regression tests:
+
+- 6 network transition and reconnection safety tests.
+- 3 approval deadline boundary tests.
+- 1 approval timeout integration test.
+
+The first three network regression tests reproduced the
+identified issues before the implementation changes.
+All tests passed after the fixes.
+
+### Manual Mock Browser Verification
+
+- Confirmed approval requests appear during normal connectivity.
+- Confirmed approval controls are disabled while offline.
+- Confirmed the collapsed approval panel remains collapsed
+  during disconnection and reconnection.
+- Confirmed the approval panel disappears after processing
+  the approval and decline requests following reconnection.
+
+### Mobile Layout Verification
+
+- Checked responsive layouts at 320px and 390px widths.
+- No document-level horizontal overflow was measured.
+- No approval panel horizontal overflow was measured at 320px.
+- Visual viewport scaling affected the 390px display.
+- Experimental CSS changes were reverted because their
+  benefits could not be reliably verified.
+
+### Final Local Regression Results
+
+- Python: 518/518 passed (179.321 seconds).
+- JavaScript: 134/134 passed (464.0626 milliseconds).
+- Total: 652/652 passed.
+- Failures: 0.
+
+### Verification Limitations
+
+- Manual verification used the local mock device backend.
+- Physical appliances and AWS deployment were not tested.
+- Remote GitHub Actions execution was not verified.
+- Physical smartphone testing remains outstanding.
+- The timeout integration test used simulated timers.
+- Client-side request abortion does not guarantee cancellation
+  of an operation already started by the server.
+- Device state and audit records were not independently
+  rechecked during the final reconnection browser test.
