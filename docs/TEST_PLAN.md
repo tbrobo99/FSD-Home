@@ -718,3 +718,69 @@ All tests passed after the fixes.
   of an operation already started by the server.
 - Device state and audit records were not independently
   rechecked during the final reconnection browser test.
+
+## Final Approval Integration and Reload Safety Verification
+
+Date: 2026-12-11
+
+### Implementation
+
+- Added stateful mock-device integration tests for Level 2 approvals.
+- Verified device and sensor consistency after approval.
+- Verified device safety after rejection and expiration.
+- Verified approval isolation across engine recreation.
+- Verified concurrent confirmation and conflicting decisions.
+- Added same-tab approval lock persistence using sessionStorage.
+- Restored interrupted approval requests as uncertain after reload.
+- Verified lock retention and removal during server recovery.
+- Added a requirements traceability matrix.
+- Added Hub approval usage and troubleshooting documentation.
+
+### Newly Added Automated Tests
+
+| Category | Added tests | Result |
+|---|---:|---|
+| Stateful mock-device execution | 3 | PASS |
+| Rejection and expiration | 3 | PASS |
+| Engine recreation | 2 | PASS |
+| Concurrent approval decisions | 2 | PASS |
+| Approval lock persistence and restoration | 7 | PASS |
+| Restored locks during server recovery | 3 | PASS |
+| Total | 20 | PASS |
+
+### Final Local Regression Results
+
+| Test suite | Passed | Failed | Duration |
+|---|---:|---:|---|
+| Python unit and integration tests | 528 | 0 | 121.927 s |
+| JavaScript approval UI tests | 144 | 0 | 325.7578 ms |
+| Total | 672 | 0 | - |
+
+Commands:
+
+- python -m unittest discover -s tests -v
+- node --test tests/test_approval_ui.cjs
+
+All 672 local automated tests passed.
+
+### Related Documentation
+
+- APPROVAL_TRACEABILITY.md: requirements and verification matrix.
+- APP.md: Hub approval usage, troubleshooting and recovery.
+
+### Verification Scope and Limitations
+
+- Device integration tests use MockAdapter, not physical appliances.
+- Engine recreation is not a complete server process restart.
+- Concurrent decisions are simulated using Python threads.
+- Reload behavior is verified using JavaScript VM tests.
+- Actual browser reload behavior was not manually verified
+  during this final enhancement.
+- Same-tab lock persistence depends on sessionStorage availability.
+- Cross-tab persistence is not guaranteed.
+- Server-side approval validation remains the authoritative
+  safety mechanism.
+- AWS deployment and remote CI execution were not verified
+  during this final enhancement.
+- Passing automated tests does not establish the absence
+  of all possible defects.
