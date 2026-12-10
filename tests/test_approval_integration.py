@@ -140,3 +140,61 @@ class ApprovalIntegrationTest(Base):
             current.id,
             {a.id for a in restarted.approvals.pending()}
         )
+
+    def test_concurrent_confirmations_allow_only_one_success(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+
+        approval = self._approval("stop_dryer")
+        barrier = Barrier(2)
+
+        def confirm():
+            barrier.wait(timeout=5)
+            return self.engine.confirm(approval.id)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            futures = [pool.submit(confirm) for _ in range(2)]
+            results = [f.result(timeout=10) for f in futures]
+
+        self.assertEqual(
+            sum(bool(r["ok"]) for r in results), 1
+        )
+        self.assertFalse(
+            self.adapter.get_state("dryer")["power"]
+        )
+        self.assertFalse(
+            self.engine.sensors.snapshot()["appliances"]["dryer"]["power"]
+        )
+
+    def test_concurrent_confirm_and_decline_are_consistent(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+
+        approval = self._approval("stop_dryer")
+        barrier = Barrier(2)
+
+        def decide(method):
+            barrier.wait(timeout=5)
+            return method(approval.id)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            yes = pool.submit(decide, self.engine.confirm)
+            no = pool.submit(decide, self.engine.decline)
+            confirmed = yes.result(timeout=10)
+            declined = no.result(timeout=10)
+
+        self.assertEqual(
+            int(bool(confirmed["ok"])) +
+            int(bool(declined["ok"])), 1
+        )
+
+        expected_power = not confirmed["ok"]
+
+        self.assertEqual(
+            self.adapter.get_state("dryer")["power"],
+            expected_power
+        )
+        self.assertEqual(
+            self.engine.sensors.snapshot()["appliances"]["dryer"]["power"],
+            expected_power
+        )
