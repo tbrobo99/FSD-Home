@@ -263,3 +263,43 @@ appliance state.
 Use the device cards to review the reported device state.
 The recent result panel is temporary and does not replace
 the persistent audit trail.
+
+### Troubleshooting approval requests
+
+| Displayed status | Meaning | Recommended response |
+|---|---|---|
+| Processing | A decision request is being processed | Wait without submitting another decision |
+| Connection unavailable | The server connection is unavailable | Restore the connection and wait for updated status |
+| Stale approval status | Approval information is no longer recent enough | Wait for a successful refresh |
+| Invalid approval deadline | The deadline cannot be validated | Do not attempt to approve the request |
+| Expired | The approval window has ended | Wait for a new recommendation if needed |
+| Uncertain | The result could not be verified | Check device state and audit information |
+
+### Reconnection and page reload
+
+Approval controls remain disabled while the connection is
+unavailable or approval information is stale.
+
+After reconnection, the Hub requires a fresh server response
+before allowing another decision.
+
+If the page is reloaded while a decision is being processed,
+the Hub restores saved approval locks as uncertain requests
+using sessionStorage.
+
+The lock remains until a valid server response confirms that
+the corresponding approval is no longer pending.
+
+The Hub does not automatically resend uncertain approval
+requests.
+
+### Recovery limitations
+
+- Reload protection applies to the same browser tab when
+  sessionStorage is available.
+- Storage restrictions may prevent lock persistence.
+- Closing the tab may remove the saved locks.
+- The server remains responsible for validating approval IDs,
+  deadlines and duplicate decisions.
+- An uncertain result must not be interpreted as proof that
+  an appliance action succeeded or failed.
