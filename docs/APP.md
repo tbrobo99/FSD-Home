@@ -211,3 +211,55 @@ The whole UI is a render function over one snapshot object, refreshed every four
 seconds. At this size a framework would add a build step, a lockfile and a
 dependency tree to a project whose selling point is that it runs on a router with
 `python3` and nothing else.
+
+## Level 2 approval guide (Hub interface)
+
+The following guide applies to the Hub interface at `/hub/`.
+
+### Reviewing an approval request
+
+When the system detects a situation requiring explicit user
+consent, an approval panel appears at the top of the screen.
+
+1. Review the risk score and current household conditions.
+2. Read the proposed action and its purpose.
+3. Check the safety warning before making a decision.
+4. Expand "Why?" to review the recommendation evidence.
+5. Check the remaining approval time.
+6. Approve the individual action or select Decline.
+
+Each approval authorizes only its associated action.
+Approving one recommendation does not authorize other
+pending recommendations.
+
+### Understanding action-specific warnings
+
+| Proposed action | Purpose | Safety consideration |
+|---|---|---|
+| Stop dryer | Reduce heat | Restart the dryer manually |
+| Turn on cooktop | Prepare for cooking | Heating starts immediately; stay nearby |
+| Pause wash | Reduce peak-hour power use | Restart manually after peak hours |
+
+### Managing the approval panel
+
+- The panel remains at the top of the Hub interface.
+- Collapse the panel to continue browsing household information.
+- The collapsed panel displays the pending request count
+  and the nearest approval deadline when status is available.
+- A newly received approval request expands the panel.
+- Scroll inside the expanded panel to review multiple requests.
+- Completed or expired requests disappear after status refresh.
+
+### Understanding approval results
+
+The result panel displays up to three recent decisions,
+including approved, declined, blocked, expired and uncertain
+outcomes.
+
+An approved result indicates that the server reported successful
+processing. It is not independent confirmation of physical
+appliance state.
+
+Use the device cards to review the reported device state.
+The recent result panel is temporary and does not replace
+the persistent audit trail.
