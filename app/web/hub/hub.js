@@ -21,6 +21,44 @@ let lastReply = "";
 let serverSkewMs = 0;   // server-local clock minus phone clock (deadlines are server-local)
 const approvalInFlight = new Set();
 const approvalUncertain = new Set();
+
+const APPROVAL_LOCK_STORAGE_KEY = "hub.approvalLocks";
+
+function restoreApprovalLocks() {
+  try {
+    const saved = JSON.parse(
+      sessionStorage.getItem(APPROVAL_LOCK_STORAGE_KEY) || "[]"
+    );
+    if (!Array.isArray(saved)) return;
+    for (const id of saved) {
+      if (typeof id === "string" && id.length > 0) {
+        approvalUncertain.add(id);
+      }
+    }
+  } catch (_) {
+    // Storage may be unavailable or contain invalid data.
+  }
+}
+
+function persistApprovalLocks() {
+  try {
+    const ids = [...new Set([
+      ...approvalInFlight,
+      ...approvalUncertain
+    ])];
+    if (ids.length) {
+      sessionStorage.setItem(
+        APPROVAL_LOCK_STORAGE_KEY, JSON.stringify(ids)
+      );
+    } else {
+      sessionStorage.removeItem(APPROVAL_LOCK_STORAGE_KEY);
+    }
+  } catch (_) {
+    // Keep the in-memory safety locks if storage fails.
+  }
+}
+
+restoreApprovalLocks();
 let refreshSequence = 0;
 let lastAppliedRefresh = 0;
 
@@ -866,6 +904,10 @@ function captureApprovalFocus(sheet) {
 
   if (!active || !sheet.contains(active)) return null;
 
+  if (active.id === "approvalPanelToggle") {
+    return { type: "toggle" };
+  }
+
   const row = active.closest("[data-approval-id]");
 
   if (!row) return { type: "sheet" };
@@ -910,7 +952,14 @@ function restoreApprovalFocus(sheet, saved) {
     target = row.querySelector("summary");
   }
 
-  (target || sheet).focus();
+  const toggle = sheet.querySelector("#approvalPanelToggle");
+
+  if (saved.type === "toggle" || approvalPanelCollapsed) {
+    (toggle || sheet).focus();
+    return;
+  }
+
+  (target || toggle || sheet).focus();
 }
 
 /* Announce meaningful approval state changes without reading every countdown tick. */
@@ -959,8 +1008,63 @@ function updateApprovalAnnouncements(list, states) {
   }
 }
 
+/* Preserve the user's panel preference between refreshes. */
+let approvalPanelCollapsed = false;
+let previousApprovalIds = new Set();
+
+function syncApprovalPanelState(list) {
+  const ids = new Set(list.map((a) => String(a.id)));
+
+  if (!ids.size ||
+      [...ids].some((id) => !previousApprovalIds.has(id))) {
+    approvalPanelCollapsed = false;
+  }
+
+  previousApprovalIds = ids;
+}
+
+function approvalPanelSummary(list) {
+  if (!approvalStatusFresh()) {
+    return t(approvalStatusHealthy
+      ? "askStatusStale"
+      : "askConnectionLost");
+  }
+
+  const deadlines = list.map((a) => approvalDeadline(a));
+
+  if (deadlines.some((d) => d.state === "invalid")) {
+    return t("askInvalid");
+  }
+
+  if (deadlines.some((d) => d.state === "expired")) {
+    return t("askExpired");
+  }
+
+  const active = deadlines.filter((d) => d.state === "active");
+
+  if (!active.length) return "Approval time unavailable";
+
+  const seconds = Math.min(...active.map((d) => d.seconds));
+  const mmss = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+
+  return `Next expiry in ${mmss}`;
+}
+
+/* Keep approval messages consistent with connection availability. */
+function approvalMessageState(busy, uncertain, fresh, healthy, deadline) {
+  if (busy) return "askProcessing";
+  if (uncertain) return "askUncertain";
+  if (!fresh) {
+    return healthy ? "askStatusStale" : "askConnectionLost";
+  }
+  if (deadline.state === "invalid") return "askInvalid";
+  if (deadline.state === "expired") return "askExpired";
+  return "active";
+}
+
 function renderSheet() {
   const list = (pro && pro.pending_approvals) || [];
+  syncApprovalPanelState(list);
   const sheet = $("#sheet"), scrim = $("#scrim");
   const savedFocus = captureApprovalFocus(sheet);
   const announcementStates = new Map();
@@ -984,15 +1088,40 @@ function renderSheet() {
   if (sheet.dataset.sig !== sig) {
     sheet.dataset.sig = sig;
 
-    sheet.innerHTML = `<i class="grab"></i>
+    sheet.innerHTML = `
       <div class="approval-sheet-heading">
-        <h2 id="approvalSheetTitle">Approval required</h2>
-        <span class="small muted">
-          ${list.length} ${list.length === 1 ? "request" : "requests"}
-        </span>
+        <h2 id="approvalSheetTitle" style="width:100%">
+          <button type="button" id="approvalPanelToggle"
+                  class="approval-toggle"
+                  aria-expanded="true"
+                  aria-controls="approvalPanelBody">
+            <span class="approval-toggle-text">
+              Approval required (${list.length})
+              <span class="approval-toggle-summary"
+                    id="approvalPanelSummary"></span>
+            </span>
+            ${ico("i-down")}
+          </button>
+        </h2>
       </div>
-      ${groups.map(approvalGroupHtml).join("")}`;
+      <div class="approval-panel-body" id="approvalPanelBody">
+        ${groups.map(approvalGroupHtml).join("")}
+      </div>`;
+
+    sheet.querySelector("#approvalPanelToggle")
+      .addEventListener("click", () => {
+        approvalPanelCollapsed = !approvalPanelCollapsed;
+        renderSheet();
+      });
   }
+
+  const toggle = sheet.querySelector("#approvalPanelToggle");
+  const panelBody = sheet.querySelector("#approvalPanelBody");
+  const panelSummary = sheet.querySelector("#approvalPanelSummary");
+
+  toggle.setAttribute("aria-expanded", String(!approvalPanelCollapsed));
+  panelBody.hidden = approvalPanelCollapsed;
+  panelSummary.textContent = approvalPanelSummary(list);
 
   updateApprovalRiskContext(sheet, groups);
 
@@ -1012,36 +1141,16 @@ function renderSheet() {
 
     const status = row.querySelector(".ask-status");
 
-    const announcementState = busy
-      ? "askProcessing"
-      : uncertain
-        ? "askUncertain"
-        : deadline.state === "invalid"
-          ? "askInvalid"
-          : deadline.state === "expired"
-            ? "askExpired"
-            : !fresh
-              ? (approvalStatusHealthy
-                ? "askStatusStale"
-                : "askConnectionLost")
-              : "active";
+    const announcementState = approvalMessageState(
+      busy, uncertain, fresh, approvalStatusHealthy, deadline
+    );
 
     announcementStates.set(
       String(a.id), announcementState
     );
 
-    if (busy) {
-      status.textContent = t("askProcessing");
-    } else if (uncertain) {
-      status.textContent = t("askUncertain");
-    } else if (deadline.state === "invalid") {
-      status.textContent = t("askInvalid");
-    } else if (deadline.state === "expired") {
-      status.textContent = t("askExpired");
-    } else if (!fresh) {
-      status.textContent = t(approvalStatusHealthy
-        ? "askStatusStale"
-        : "askConnectionLost");
+    if (announcementState !== "active") {
+      status.textContent = t(announcementState);
     } else {
       const seconds = deadline.seconds;
       const mmss = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
@@ -1086,6 +1195,11 @@ function render() {
 }
 
 async function refresh() {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    invalidateApprovalConnection();
+    return false;
+  }
+
   const sequence = ++refreshSequence;
   const requestedAt = performance.now();
   try {
@@ -1098,6 +1212,10 @@ async function refresh() {
       tab === "home" || tab === "activity" ? approvalApi("/api/audit?limit=60").then((x) => x.audit).catch(() => null) : Promise.resolve(auditRows),
     ]);
     if (sequence <= lastAppliedRefresh) return false;
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      invalidateApprovalConnection();
+      return false;
+    }
     lastAppliedRefresh = sequence;
 
     const serverTimeValid = s && !s.error &&
@@ -1117,6 +1235,7 @@ async function refresh() {
       for (const id of approvalUncertain) {
         if (!p.pending_approvals.some((a) => String(a.id) === id)) {
           approvalUncertain.delete(id);
+          persistApprovalLocks();
         }
       }
     }
@@ -1224,6 +1343,7 @@ document.addEventListener("click", async (ev) => {
     }
 
     approvalInFlight.add(id);
+    persistApprovalLocks();
     renderSheet();
 
     try {
@@ -1272,10 +1392,12 @@ document.addEventListener("click", async (ev) => {
       }
     } finally {
       approvalUncertain.add(id);
+      persistApprovalLocks();
       try {
         await refresh();
       } finally {
         approvalInFlight.delete(id);
+        persistApprovalLocks();
         renderSheet();
       }
     }
@@ -1365,7 +1487,10 @@ function invalidateApprovalConnection() {
 }
 
 window.addEventListener("offline", invalidateApprovalConnection);
-window.addEventListener("online", () => refresh());
+window.addEventListener("online", () => {
+  invalidateApprovalConnection();
+  refresh();
+});
 
 try {
   const es = new EventSource("/api/events");

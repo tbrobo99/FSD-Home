@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
-<link rel="stylesheet" href="/hub/hub.css?v=14">
+<link rel="stylesheet" href="/hub/hub.css?v=15">
 </head>
 <body>
 <svg class="sprite" aria-hidden="true">
@@ -52,6 +52,7 @@
   <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
 </svg>
 <div class="app">
+  <div class="approval-top">
   <header class="top">
     <button class="title" type="button" id="title"><span id="titleText">My Home</span><svg class="ic sm"><use href="#i-down"/></svg></button>
     <div class="top-actions">
@@ -60,6 +61,8 @@
       <button class="icon-btn" type="button" data-go="menu" aria-label="more"><svg class="ic"><use href="#i-dots"/></svg></button>
     </div>
   </header>
+  <section class="sheet" id="sheet" role="region" aria-labelledby="approvalSheetTitle" tabindex="-1" hidden></section>
+  </div>
   <div class="chips" id="roomChips" hidden></div>
   <section class="approval-results" id="approvalResults"
            aria-labelledby="approvalResultsTitle" hidden>
@@ -82,13 +85,12 @@
   <button type="button" data-tab="menu"><svg class="ic"><use href="#i-menu"/></svg><span data-t="tab.menu">Menu</span></button>
 </nav>
 <div class="scrim" id="scrim" hidden></div>
-<section class="sheet" id="sheet" role="dialog" aria-modal="false" aria-labelledby="approvalSheetTitle" tabindex="-1" hidden></section>
 <div id="approvalAnnouncements"
      class="sr-only"
      role="status"
      aria-live="polite"
      aria-atomic="true"></div>
 <div class="toast" id="toast" role="status" hidden></div>
-<script src="/hub/hub.js?v=33"></script>
+<script src="/hub/hub.js?v=36"></script>
 </body>
 </html>

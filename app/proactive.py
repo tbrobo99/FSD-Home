@@ -1204,6 +1204,11 @@ class ProactiveEngine:
             out.append({"type": "by_hand", "device": d["id"], "plan": k, "source": source})
         return out
 
+    def load_scenario(self, name: str) -> None:
+        """Load a scenario and synchronize mock device states."""
+        self.sensors.apply_scenario(name)
+        self._sync_simulated_devices()
+
     def reset_scenario(self, name: str) -> None:
         """Demo control: load a scenario and start the engine's memory fresh.
 
@@ -1212,8 +1217,7 @@ class ProactiveEngine:
         reminder and interlock timer is cleared.
         """
         self.approvals.close_all("scenario reset")
-        self.sensors.apply_scenario(name)
-        self._sync_simulated_devices()
+        self.load_scenario(name)
         self._power_seen = {}       # a scenario load is not someone pressing buttons
         self._extreme_done = set()
         self.advisor.reset()

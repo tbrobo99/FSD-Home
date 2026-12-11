@@ -25,7 +25,7 @@ button:focus-visible, input:focus-visible { outline: 3px solid var(--accent); ou
 
 /* header */
 .top { display: flex; align-items: center; justify-content: space-between;
-  padding: 14px 16px 10px 20px; position: sticky; top: 0; background: var(--bg); z-index: 5; }
+  padding: 14px 16px 10px 20px; background: var(--bg); }
 .title { display: flex; align-items: center; gap: 2px; font-size: 22px; font-weight: 700; }
 .top-actions { display: flex; gap: 6px; }
 .icon-btn { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 12px; position: relative; }
@@ -127,13 +127,30 @@ main { padding: 4px 20px 20px; display: flex; flex-direction: column; gap: 16px;
 .tabbar button.on { color: var(--ink); font-weight: 700; }
 @media (min-width: 520px) { .tabbar { max-width: 480px; margin: 0 auto; border-radius: 20px 20px 0 0; } }
 
-/* Level-2 approval dock: keep the question visible without locking the whole app.
-   The tab bar remains above it, so people can keep browsing before answering. */
+/* Level-2 approval panel: visible above the main content. */
+.approval-top {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  background: var(--bg);
+  display: flow-root;
+}
+
 .scrim { display: none !important; }
-.sheet { position: fixed; left: 12px; right: 12px; bottom: calc(72px + env(safe-area-inset-bottom)); max-width: 456px; margin: 0 auto; box-sizing: border-box; background: var(--card);
-  border: 1px solid var(--line); border-radius: 22px; padding: 12px 16px; z-index: 9;
-  box-shadow: 0 10px 28px rgba(0,0,0,.14); display: flex; flex-direction: column; gap: 10px; max-height: 46vh; overflow-y: auto; }
-.grab { width: 40px; height: 5px; border-radius: 3px; background: var(--chip); align-self: center; }
+
+.sheet {
+  position: relative;
+  margin: 0 12px 12px;
+  background: var(--card);
+  border: 1px solid var(--warn);
+  border-radius: 20px;
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-shadow: 0 3px 12px rgba(0,0,0,.06);
+}
+
 .sheet h3 { margin: 0; font-size: 20px; }
 .tags { display: flex; flex-wrap: wrap; gap: 6px; }
 .tags span { padding: 5px 10px; border-radius: 999px; background: var(--danger-weak); color: var(--danger); font-size: 12px; font-weight: 500; }
@@ -283,9 +300,7 @@ main { padding: 4px 20px 20px; display: flex; flex-direction: column; gap: 16px;
 
 /* Compact Level 2 approval UI */
 .sheet {
-  max-height: 68vh;
-  overscroll-behavior: contain;
-  gap: 12px;
+  gap: 8px;
 }
 
 .approval-sheet-heading {
@@ -527,4 +542,54 @@ main { padding: 4px 20px 20px; display: flex; flex-direction: column; gap: 16px;
   clip-path: inset(50%);
   white-space: nowrap;
   border: 0;
+}
+
+
+/* Collapsible top approval panel */
+.approval-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 48px;
+  text-align: left;
+}
+
+.approval-toggle-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.approval-toggle-summary {
+  display: block;
+  margin-top: 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #82450D;
+  overflow-wrap: anywhere;
+}
+
+.approval-toggle .ic {
+  transition: transform .15s ease;
+}
+
+.approval-toggle[aria-expanded="true"] .ic {
+  transform: rotate(180deg);
+}
+
+.approval-panel-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: 60vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .approval-toggle .ic {
+    transition: none;
+  }
 }

@@ -542,3 +542,245 @@ Execution time:
 - Real appliances and AWS were not tested.
 - GitHub Actions is disabled in the repository;
   remote CI execution remains unverified.
+
+## Scenario Synchronization and Level 2 Approval Usability
+
+### Implementation
+
+- Unified CLI scenario loading and mock device synchronization
+  through ProactiveEngine.load_scenario().
+- Preserved the existing scenario reset behavior.
+- Restricted scenario device synchronization to the mock backend.
+- Moved the Level 2 approval panel from the bottom overlay
+  to a sticky position below the application header.
+- Added a collapsible approval panel with pending request count
+  and nearest expiration time.
+- Preserved the collapsed state across periodic refreshes
+  and tab navigation.
+- Automatically expanded the panel when a new approval arrived.
+- Preserved individual approval controls, safety warnings,
+  recommendation evidence, and result feedback.
+- Improved focus restoration for the collapsible panel.
+- Prioritized connection errors over deadline errors
+  when approval status is unavailable.
+- Used a shared message state for visible status messages
+  and accessibility announcements.
+- Preserved existing fail-closed approval conditions.
+
+### Automated Verification
+
+Environment: Windows 11, Python 3.13, Node.js 24.
+
+Python:
+- Existing regression tests: 512
+- New scenario synchronization tests: 6
+- Total: 518 passed, 0 failed
+- Runtime: 106.359 seconds
+
+JavaScript:
+- Existing approval UI tests: 104
+- New collapsible panel tests: 12
+- New message priority tests: 8
+- Total: 124 passed, 0 failed
+- Runtime: 398.5976 milliseconds
+
+Combined result: 642 tests passed, 0 failed.
+
+### Manual Browser Verification
+
+Environment: local mock backend, LLM disabled.
+
+- Verified that the oven scenario initialized the mock dryer
+  in the running state.
+- Verified dryer shutdown through an approved Level 2 request.
+- Confirmed the approval panel appeared at the top of the UI.
+- Verified collapse and expansion behavior.
+- Verified countdown updates while the panel was collapsed.
+- Confirmed collapsed state persisted during refreshes
+  and navigation to the Devices tab.
+- Confirmed improved visibility of the device list.
+- Verified individual approval and decline operations.
+- Confirmed approval results appeared after processing.
+- Checked expanded and collapsed layouts using Chrome
+  mobile emulation.
+- Simulated network disconnection using Chrome DevTools.
+- Confirmed approval and decline controls were disabled.
+- Verified connection recovery restored active controls.
+- Corrected misleading invalid-deadline messages during
+  network disconnection and verified the updated UI.
+
+### Approval Expiration and Audit Verification
+
+Test scenario: oven, December 10, 2026.
+
+Two Level 2 requests were allowed to expire without approval.
+
+1. Dryer shutdown:
+   - Approval ID: ba4f3178d8
+   - Final mock device state: power = true
+   - Audit records: 403, 405, 406
+
+2. Cooktop preheating:
+   - Approval ID: 0a306fc9b7
+   - Final mock device state: power = false
+   - Audit records: 404, 407, 408
+
+Both requests recorded approval.proposed, approval.expired,
+and action.blocked events.
+
+No action.executed event associated with either approval ID
+was found in the inspected audit records.
+
+The pending approval queue was empty after expiration.
+The approval panel disappeared and the quiet period was shown.
+
+Result: PASS. Both mock devices retained their original
+power states without user authorization.
+
+### Verification Scope and Limitations
+
+- All manual device tests used the local mock backend.
+- Real appliances and AWS deployment were not tested.
+- Mobile verification used browser emulation rather than
+  physical smartphones.
+- Detailed horizontal overflow checks remain outstanding.
+- The expanded panel may require internal scrolling when
+  multiple approval requests are present.
+- Existing keyboard accessibility behavior was retained
+  and covered by automated tests. Additional manual keyboard
+  testing was deferred in favor of mobile usability.
+- Screen reader testing was not performed.
+- Exact near-expiration submission races and actual browser
+  request timeouts were not manually verified.
+- Automatic expansion for newly arriving requests was
+  verified through automated tests.
+- Remote CI execution was not verified.
+
+## Network Reconnection and Approval Edge-Case Verification
+
+Date: 2026-12-11
+
+### Implementation
+
+- Prevented refresh API requests while the browser is offline.
+- Rejected refresh responses received during offline periods.
+- Invalidated previous approval status and outstanding refresh
+  sequences when the browser reconnects.
+- Required a fresh, valid server response before restoring
+  approval eligibility.
+- Preserved uncertain approval locks across network transitions.
+
+### Automated Regression Tests
+
+Added 10 JavaScript regression tests:
+
+- 6 network transition and reconnection safety tests.
+- 3 approval deadline boundary tests.
+- 1 approval timeout integration test.
+
+The first three network regression tests reproduced the
+identified issues before the implementation changes.
+All tests passed after the fixes.
+
+### Manual Mock Browser Verification
+
+- Confirmed approval requests appear during normal connectivity.
+- Confirmed approval controls are disabled while offline.
+- Confirmed the collapsed approval panel remains collapsed
+  during disconnection and reconnection.
+- Confirmed the approval panel disappears after processing
+  the approval and decline requests following reconnection.
+
+### Mobile Layout Verification
+
+- Checked responsive layouts at 320px and 390px widths.
+- No document-level horizontal overflow was measured.
+- No approval panel horizontal overflow was measured at 320px.
+- Visual viewport scaling affected the 390px display.
+- Experimental CSS changes were reverted because their
+  benefits could not be reliably verified.
+
+### Final Local Regression Results
+
+- Python: 518/518 passed (179.321 seconds).
+- JavaScript: 134/134 passed (464.0626 milliseconds).
+- Total: 652/652 passed.
+- Failures: 0.
+
+### Verification Limitations
+
+- Manual verification used the local mock device backend.
+- Physical appliances and AWS deployment were not tested.
+- Remote GitHub Actions execution was not verified.
+- Physical smartphone testing remains outstanding.
+- The timeout integration test used simulated timers.
+- Client-side request abortion does not guarantee cancellation
+  of an operation already started by the server.
+- Device state and audit records were not independently
+  rechecked during the final reconnection browser test.
+
+## Final Approval Integration and Reload Safety Verification
+
+Date: 2026-12-11
+
+### Implementation
+
+- Added stateful mock-device integration tests for Level 2 approvals.
+- Verified device and sensor consistency after approval.
+- Verified device safety after rejection and expiration.
+- Verified approval isolation across engine recreation.
+- Verified concurrent confirmation and conflicting decisions.
+- Added same-tab approval lock persistence using sessionStorage.
+- Restored interrupted approval requests as uncertain after reload.
+- Verified lock retention and removal during server recovery.
+- Added a requirements traceability matrix.
+- Added Hub approval usage and troubleshooting documentation.
+
+### Newly Added Automated Tests
+
+| Category | Added tests | Result |
+|---|---:|---|
+| Stateful mock-device execution | 3 | PASS |
+| Rejection and expiration | 3 | PASS |
+| Engine recreation | 2 | PASS |
+| Concurrent approval decisions | 2 | PASS |
+| Approval lock persistence and restoration | 7 | PASS |
+| Restored locks during server recovery | 3 | PASS |
+| Total | 20 | PASS |
+
+### Final Local Regression Results
+
+| Test suite | Passed | Failed | Duration |
+|---|---:|---:|---|
+| Python unit and integration tests | 528 | 0 | 121.927 s |
+| JavaScript approval UI tests | 144 | 0 | 325.7578 ms |
+| Total | 672 | 0 | - |
+
+Commands:
+
+- python -m unittest discover -s tests -v
+- node --test tests/test_approval_ui.cjs
+
+All 672 local automated tests passed.
+
+### Related Documentation
+
+- APPROVAL_TRACEABILITY.md: requirements and verification matrix.
+- APP.md: Hub approval usage, troubleshooting and recovery.
+
+### Verification Scope and Limitations
+
+- Device integration tests use MockAdapter, not physical appliances.
+- Engine recreation is not a complete server process restart.
+- Concurrent decisions are simulated using Python threads.
+- Reload behavior is verified using JavaScript VM tests.
+- Actual browser reload behavior was not manually verified
+  during this final enhancement.
+- Same-tab lock persistence depends on sessionStorage availability.
+- Cross-tab persistence is not guaranteed.
+- Server-side approval validation remains the authoritative
+  safety mechanism.
+- AWS deployment and remote CI execution were not verified
+  during this final enhancement.
+- Passing automated tests does not establish the absence
+  of all possible defects.
