@@ -10,7 +10,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import audit, auth, budget, db, events
+from . import audit, auth, budget, db, events, later
+
 
 WEB_DIR = Path(__file__).resolve().parent / "web"
 
@@ -213,7 +214,8 @@ class Handler(BaseHTTPRequestHandler):
                 "tariff_band": snap.get("tariff"),
                 "decisions": budget.decisions(30),
                 "scope": "simulator",
-                "preauthorised": bool(engine.preauthorised) if engine else True,
+                "preauthorised": (bool(engine.preauthorised) if engine else True)
+                                 and not later.asks(self.agent_ref.cfg),
             })
         if path == "/api/regions":
             # Country presets: language, currency, prices, emission factor.
@@ -279,8 +281,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({**result, "snapshot": self.agent_ref.snapshot()})
 
         if path == "/api/budget":
-            # Setting the budget is the pre-authorisation act. Record it in
-            # the audit trail as a deliberate policy change.
+            # A deliberate policy change, recorded in the audit trail. Turning
+            # on Extreme saving is the pre-authorisation act; a budget alone is not.
             if "extreme" in body:
                 on = budget.set_extreme(bool(body.get("extreme")))
                 db.audit_write("energy.extreme_set", execution_status="configured",
@@ -374,6 +376,22 @@ class Handler(BaseHTTPRequestHandler):
                         "error": verdict["reason"], "budget": verdict,
                         "snapshot": self.agent_ref.snapshot(),
                     }, 403)
+                if (verdict is not None and verdict["decision"] == budget.DELAY
+                        and verdict.get("scheduled_at")):
+                    # A start from a button is put off like a spoken one:
+                    # asked first, or booked at once in Extreme saving.
+                    if later.asks(self.agent_ref.cfg):
+                        q = later.ask(device_id, verdict["device"], actions, verdict)
+                        reply = q["question"]
+                    else:
+                        job = later.book(device_id, verdict["device"], actions,
+                                         verdict["scheduled_at"],
+                                         verdict.get("source", budget.SOURCE_RULES))
+                        reply = (f"I did not start {verdict['device']} now — {verdict['reason']}. "
+                                 f"Booked for {job['next_run_at'][11:16]}.")
+                    return self._json({"ok": True, "delayed": True, "reply": reply,
+                                       "budget": verdict,
+                                       "snapshot": self.agent_ref.snapshot()})
             res = audit.execute(self.agent_ref.adapter, device_id, actions)
             db.log("control.manual",
                    f"{device_id} {actions} -> {res.get('ok')}"
@@ -433,6 +451,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"ok": True, "events": evs, "advice": engine.advisor.pending()})
         m = re.fullmatch(r"/api/advice/([A-Za-z0-9_]+)/(accept|dismiss)", path)
         if m:
+            if later.has(m.group(1)):
+                fn = later.accept if m.group(2) == "accept" else later.dismiss
+                return self._json(fn(self.agent_ref.adapter, self.agent_ref.cfg, m.group(1)))
             engine = getattr(self.agent_ref, "proactive", None)
             if engine is None:
                 return self._json({"error": "proactive engine not running"}, 400)

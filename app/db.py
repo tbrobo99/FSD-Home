@@ -269,6 +269,14 @@ def defer_job(job_id: str, next_run_at: str, result: str, rule: dict) -> None:
         )
 
 
+def move_job(job_id: str, old: str, new: str) -> bool:
+    """Change a waiting job's time, only if it is still booked for `old`."""
+    with _lock, conn() as c:
+        cur = c.execute("UPDATE jobs SET next_run_at=? WHERE id=? AND next_run_at=? AND enabled=1",
+                        (new, job_id, old))
+        return cur.rowcount > 0
+
+
 def delete_job(job_id: str) -> bool:
     with _lock, conn() as c:
         cur = c.execute("DELETE FROM jobs WHERE id=?", (job_id,))

@@ -124,6 +124,7 @@ function mascot(mood) {
 
 const QUESTION = {
   pause_washer: { icon: "i-washer", tone: "" },
+  eco_ac: { icon: "i-ac", tone: "" },
   stop_dryer: { icon: "i-dryer", tone: "" },
   preheat_cooktop: { icon: "i-cooktop", tone: "pink" },
 };
@@ -166,9 +167,9 @@ const I18N = {
     "risk.washer": "Washer", "risk.kitchen": "Kitchen", "risk.heat": "Room heat", "risk.power": "Power",
     "risk.feels": "{room} feels {t}°", "risk.away": "Nobody home", "risk.cool": "{room} {t}° · cool", "risk.rate.peak": "peak rate", "risk.rate.offpeak": "normal rate",
     "hero.hot": "Cooling the {room} for you", "hero.hotSub": "It feels like {t}° — AC set gently to 26°.",
-    "hero.power": "Saving power at the peak rate", "hero.powerSub": "{kw} kW now — an AC was raised 2°.",
+    "hero.power": "Saving power at the peak rate", "hero.powerSub": "{kw} kW now.",
     "ask.energy": "Power is at the peak rate", "fact.peak": "Peak rate", "fact.load": "{kw} kW now", "fact.acs": "{n} ACs cooling",
-    "q.pause_washer": "Pause the wash until the peak ends?", "c.pause_washer": "You restart it yourself later.",
+    "q.eco_ac": "Raise the AC 2° to save power?", "c.eco_ac": "It is the peak rate now.", "q.pause_washer": "Pause the wash until the peak ends?", "c.pause_washer": "You restart it yourself later.",
     "act.roomHot": "Room getting hot", "act.powerHigh": "Power use high",
     "set.hot": "Hot night", "set.peak": "Peak rate", "risk.high": "On it", "risk.watch": "Watching", "risk.low": "All good",
     "risk.open": "Washer is open or empty", "risk.humid": "{h}% humid", "risk.shut": "shut {n} h", "risk.sealed": "sealed", "risk.nothingHot": "Nothing hot",
@@ -230,9 +231,9 @@ const I18N = {
     "risk.washer": "세탁기", "risk.kitchen": "주방", "risk.heat": "실내 더위", "risk.power": "전기",
     "risk.feels": "{room} 체감 {t}°", "risk.away": "집에 아무도 없음", "risk.cool": "{room} {t}° · 쾌적", "risk.rate.peak": "피크 요금", "risk.rate.offpeak": "일반 요금",
     "hero.hot": "{room}을 시원하게 하는 중이에요", "hero.hotSub": "체감 {t}°예요 — 에어컨을 26°로 약하게 켰어요.",
-    "hero.power": "피크 요금이라 전기를 아끼는 중", "hero.powerSub": "지금 {kw} kW — 에어컨 온도를 2° 올렸어요.",
+    "hero.power": "피크 요금이라 전기를 아끼는 중", "hero.powerSub": "지금 {kw} kW 쓰고 있어요.",
     "ask.energy": "지금은 피크 요금 시간이에요", "fact.peak": "피크 요금", "fact.load": "지금 {kw} kW", "fact.acs": "에어컨 {n}대 냉방 중",
-    "q.pause_washer": "피크가 끝날 때까지 세탁을 멈출까요?", "c.pause_washer": "나중에 직접 다시 켜 주세요.",
+    "q.eco_ac": "전기를 아끼게 에어컨을 2° 올릴까요?", "c.eco_ac": "지금은 전기가 비싼 시간이에요.", "q.pause_washer": "피크가 끝날 때까지 세탁을 멈출까요?", "c.pause_washer": "나중에 직접 다시 켜 주세요.",
     "act.roomHot": "실내가 더워짐", "act.powerHigh": "전력 사용이 높음",
     "set.hot": "더운 밤", "set.peak": "피크 요금", "risk.high": "처리 중", "risk.watch": "지켜보는 중", "risk.low": "좋아요",
     "risk.open": "문 열림", "risk.humid": "습도 {h}%", "risk.shut": "{n}시간 닫힘", "risk.sealed": "문 닫힘", "risk.nothingHot": "이상 없음",
@@ -1314,6 +1315,7 @@ async function control(deviceId, actions) {
   try {
     const data = await api("/api/control", { method: "POST", body: JSON.stringify({ device_id: deviceId, actions }) });
     if (data.snapshot) { snapshot = data.snapshot; renderAll(); }
+    if (data.delayed && data.reply) toast(data.reply);
     if (data.ok === false) toast(data.error || t("toast.noResponse"));
   } catch (err) {
     toast(t("toast.ctrl", { e: err.message }));

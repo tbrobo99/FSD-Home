@@ -24,7 +24,7 @@ from __future__ import annotations
 import re
 from datetime import datetime, timedelta
 
-from . import agent_loop, audit, budget, build, chat, classifier, db, food, ko, llm, nlu, scenes
+from . import agent_loop, audit, budget, build, chat, classifier, db, food, ko, later, llm, nlu, scenes, slotplan
 from .devices.base import FAN_LABELS, MODE_LABELS, describe_action
 
 # how long a half-finished request stays open
@@ -112,6 +112,12 @@ class Agent:
                        f"Set a higher budget or use the manual override.")
         if v["decision"] == budget.DELAY:
             when = v.get("scheduled_at")
+            if when and later.asks(self.cfg, now):
+                # Outside Extreme saving, putting a chore off is the
+                # household's decision: ask, and start or book on the answer.
+                q = later.ask(device_id, v["device"], actions, v, now=now)
+                v["asked"] = q["id"]
+                return v, q["question"]
             if schedule and when:
                 dev = self.adapter.get_device(device_id) or {}
                 # Asking twice must not book the same start twice.
@@ -132,6 +138,8 @@ class Agent:
                     source_text="peak tariff / budget deferral",
                 )
                 when_short = str(when)[11:16]
+                moved = slotplan.apply_move(v.get("move"))
+                moved = f" {moved}" if moved else ""
                 if v.get("limit") == "max_kw":
                     # The strict answer the cap exists for: not now, and here
                     # is exactly when instead — no extra question to answer.
@@ -139,9 +147,9 @@ class Agent:
                                f"{v['device']} would take it to {v['after_kw']:.1f} kW, "
                                f"over your {v['max_kw']:g} kW {v.get('limit_name', 'limit')}. Booked for "
                                f"{when_short}; it will start by itself then if it "
-                               f"fits (job {job}).")
+                               f"fits (job {job}).{moved}")
                 return v, (f"I did not start {v['device']} now — {v['reason']}. "
-                           f"Booked for {when_short} (job {job}).")
+                           f"Booked for {when_short} (job {job}).{moved}")
             return v, (f"I did not start {v['device']} now — {v['reason']}. "
                        f"Ask again after the peak and I will run it.")
         return v, None
@@ -201,6 +209,16 @@ class Agent:
         # which tier answers is recorded, not inferred: a tier 2 plan carries the
         # same intent names as the rules, so `intent_name` cannot tell them apart
         tier = "rules"
+        # An answer to "shall I run it later instead?"
+        engine = getattr(self, "proactive", None)
+        if not self._pending and not self._loop_ctx:
+            said = later.answer(self.adapter, self.cfg, text, now,
+                                bool(engine and engine.approvals.pending()))
+            if said is not None:
+                db.add_message("user", text, {"intent": "later"})
+                db.add_message("assistant", said, {"intent": "later", "actions": []})
+                return {"reply": said, "ok": True, "actions": [], "intent_name": "later",
+                        "tier": "rules", "raw_text": text}
         # 0. an answer to a question the tool loop asked last turn
         prior = self._resume_loop(text, devices, default_room, fallback, now)
         if prior is not None:
@@ -971,7 +989,7 @@ class Agent:
         if err_reply:
             # A deferral is a successful outcome: the job exists, the user
             # was told why. A BLOCK is not.
-            delayed = "Booked for" in (err_reply or "")
+            delayed = "Booked for" in (err_reply or "") or bool(verdict and verdict.get("asked"))
             return {"reply": err_reply, "ok": delayed, "actions": []}
 
         res = audit.execute(self.adapter, device["id"], it["actions"])

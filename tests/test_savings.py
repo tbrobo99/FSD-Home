@@ -13,7 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from app import db, regions, savings  # noqa: E402
+from app import budget, db, regions, savings  # noqa: E402
 from app.proactive import ProactiveEngine  # noqa: E402
 from tests.test_phase2 import FakeAdapter, _cfg  # noqa: E402
 
@@ -132,6 +132,7 @@ class ReportFromEngineTest(unittest.TestCase):
     def test_peak_scenario_preauthorised_shows_up_in_the_report(self):
         """FR-8: the pause is autonomous now; the savings must still be counted
         from executed audit rows exactly as before."""
+        budget.set_extreme(True)
         e = ProactiveEngine(FakeAdapter(), _cfg())
         e.sensors.write_files = False
         e.sensors.apply_scenario("peak")

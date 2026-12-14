@@ -54,10 +54,13 @@ Answer with JSON only and nothing else:
 
 
 def options(devices: list[dict], *, firing: set[str], user_home: bool | None,
-            band: str, pressure: bool, when: datetime) -> list[dict]:
-    """Every safe saving available now, cheapest comfort change first."""
+            band: str, pressure: bool, when: datetime, slot=None) -> list[dict]:
+    """Every safe saving available now, cheapest comfort change first. With
+    `slot(device_id, taken)` each paused chore gets its own finishing time."""
     from . import loadplan
     out = []
+    taken: list[tuple[datetime, str]] = []
+    devices = sorted(devices, key=lambda d: -loadplan._draw(d))
     for d in devices:
         if not d.get("online", True) or not loadplan._running(d):
             continue
@@ -92,6 +95,9 @@ def options(devices: list[dict], *, firing: set[str], user_home: bool | None,
                         "text": f"switch off {name}: no mold risk now",
                         "done": f"switched off {name}"})
         elif t in MOVABLE and band == "peak":
+            if slot:
+                when = slot(d["id"], taken)
+                taken.append((when, t))
             out.append({"kind": "pause_and_book", "device_id": d["id"], "name": name, "cost": 3,
                         "actions": [{"action": "power", "value": False}],
                         "saves_w": loadplan._draw(d),
@@ -141,7 +147,12 @@ def choose(cfg: dict | None, opts: list[dict], facts: str) -> tuple[list[dict], 
         if not isinstance(ids, list):
             raise ValueError("no choose list")
         by = {o["id"]: o for o in opts}
-        picks = [by[i] for i in ids if i in by][:MAX_PICKS]
+        picks, seen = [], set()                    # one change per appliance
+        for o in (by[i] for i in ids if i in by):
+            if o["device_id"] not in seen:
+                seen.add(o["device_id"])
+                picks.append(o)
+        picks = picks[:MAX_PICKS]
         if ids and not picks:                      # named only unknown ids
             return choose_by_rules(opts), {}, budget.SOURCE_OVERRIDE, trace
         why = {}
@@ -163,6 +174,7 @@ class Advisor:
         self._lock = threading.Lock()
         self._ideas: dict[str, dict] = {}
         self._snooze: dict[tuple[str, str], float] = {}
+        self._timed: set[str] = set()          # booked jobs whose time was already considered
         self._last = 0.0
 
     # ------------------------------------------------------------ read
@@ -174,6 +186,7 @@ class Advisor:
         with self._lock:
             self._ideas.clear()
             self._snooze.clear()
+            self._timed.clear()
             self._last = 0.0
 
     # ------------------------------------------------------------ run
@@ -198,8 +211,11 @@ class Advisor:
                         b.get("today_used_kwh", 0) >= 0.8 * b["today_allowance_kwh"]))
         when = loadplan.next_slot(now, band, R)
         devices = loadplan.devices_with_state(self.adapter)
+        types = {d["id"]: d.get("type", "") for d in devices}
         opts = options(devices, firing=firing, user_home=user_home, band=band,
-                       pressure=bool(pressure), when=when)
+                       pressure=bool(pressure), when=when,
+                       slot=lambda i, taken: loadplan.next_slot(
+                           now, band, R, i, lambda x: types.get(x, ""), taken))
         with self._lock:
             waiting = {(i["kind"], i["device_id"]) for i in self._ideas.values()
                        if i["status"] == "pending"}
@@ -208,14 +224,14 @@ class Advisor:
                     and self._snooze.get((o["kind"], o["device_id"]), 0) <= mono]
         for i, o in enumerate(opts, 1):
             o["id"] = f"A{i}"
+        out = self._suggest_times(now, R, types) if mode == "strict" and band == "peak" else []
         if not opts:
-            return []
+            return out
         facts = facts_text(mode=mode, budget_state=b, load_w=load, band=band,
                            user_home=user_home, firing=firing,
                            price=R["peak"] if band == "peak" else R["offpeak"], symbol=R["symbol"])
         picks, why, source, trace = choose(self.cfg, opts, facts)
         price = R["peak"] if band == "peak" else R["offpeak"]
-        out = []
         for o in picks:
             per_hour = o["saves_w"] / 1000.0 * price
             idea = {"id": uuid.uuid4().hex[:10], "kind": o["kind"], "device_id": o["device_id"],
@@ -230,6 +246,8 @@ class Advisor:
                                    model_input=trace.get("model_input"),
                                    model_output=trace.get("model_output"))
             if mode == "extreme":
+                if idea.get("book"):
+                    self._ai_time(idea, now, R, types)
                 ok = self._carry_out(idea, source)
                 idea["status"] = "done" if ok else "failed"
                 if ok:
@@ -257,6 +275,12 @@ class Advisor:
             if not idea or idea["status"] != "pending":
                 return {"ok": False, "error": "that idea is no longer open"}
             idea["status"] = "accepted"
+        if idea["kind"] == "better_time":
+            ok = self._move(idea)
+            idea["status"] = "done" if ok else "stale"
+            if not ok:
+                return {"ok": False, "error": "that booking has changed since; nothing was done"}
+            return {"ok": True, "idea": idea, "message": idea["done"]}
         # Re-check before acting: the device must still be in the state the
         # idea was about. A stale "yes" changes nothing.
         from . import loadplan
@@ -286,6 +310,80 @@ class Advisor:
         return {"ok": True, "idea": idea}
 
     # ------------------------------------------------------------ act
+    def _suggest_times(self, now: datetime, region: dict, types: dict) -> list[dict]:
+        """Strict Mode: if the model would run a booked chore at another hour,
+        ask. The booking stays as it is until the household says yes."""
+        from . import audit, budget, db, events, slotplan
+        out: list[dict] = []
+        if not llm.available(self.cfg):
+            return out
+
+        def type_of(i: str) -> str:
+            return types.get(i, "")
+
+        for start, _, job in budget.booked_chores("", type_of):
+            if job["id"] in self._timed or budget._in_peak(start, region):
+                continue
+            self._timed.add(job["id"])
+            try:
+                pick = slotplan.decide(self.cfg, base=budget._offpeak_time(now, region), now=now,
+                                       region=region, device_id=job["device_id"],
+                                       name=job["device_name"], type_of=type_of,
+                                       by="the household", moves=False)
+            except Exception as exc:
+                db.log("slotplan.failed", f"{type(exc).__name__}: {exc}", "error")
+                continue
+            if pick["source"] != budget.SOURCE_LLM or pick["at"] == start:
+                continue
+            idea = {"id": uuid.uuid4().hex[:10], "kind": "better_time",
+                    "device_id": job["device_id"], "device": job["device_name"],
+                    "text": f"run {job['device_name']} at {pick['at']:%H:%M} instead of {start:%H:%M}",
+                    "done": f"moved {job['device_name']} to {pick['at']:%H:%M}",
+                    "why": pick["reason"], "saves_kw": 0.0, "saves_per_hour": 0,
+                    "symbol": region["symbol"], "actions": [], "source": pick["source"],
+                    "job_id": job["id"], "from": job["next_run_at"],
+                    "to": pick["at"].isoformat(timespec="minutes"),
+                    "type": type_of(job["device_id"]), "mode": "strict", "status": "pending",
+                    "created_at": now.isoformat(timespec="seconds")}
+            with self._lock:
+                self._ideas[idea["id"]] = idea
+            audit.record("advice.proposed", device_id=job["device_id"],
+                         decision_source=pick["source"], channel="advisor",
+                         action_kind="advice_better_time",
+                         detail=idea["text"] + (f" -- {idea['why']}" if idea["why"] else ""))
+            events.emit("advice", "A better time", idea["text"], risk_kind="energy")
+            out.append({"type": "advice_proposed", "idea": idea["id"]})
+        return out
+
+    def _move(self, idea: dict) -> bool:
+        """The household said yes to another time; check it is still free."""
+        from . import budget, db, loadplan
+        types = {d["id"]: d.get("type", "") for d in loadplan.devices_with_state(self.adapter)}
+        others = [(s, t) for s, t, _ in budget.booked_chores(idea["device_id"],
+                                                             lambda i: types.get(i, ""))]
+        if not budget.slot_fits(datetime.fromisoformat(idea["to"]), idea["type"], others):
+            return False
+        return db.move_job(idea["job_id"], idea["from"], idea["to"])
+
+    def _ai_time(self, idea: dict, now: datetime, region: dict, types: dict) -> None:
+        """Extreme saving: the model chooses when the paused chore finishes."""
+        from . import budget, db, slotplan
+        try:
+            pick = slotplan.decide(self.cfg, base=budget._offpeak_time(now, region), now=now,
+                                   region=region, device_id=idea["device_id"], name=idea["device"],
+                                   type_of=lambda i: types.get(i, ""), by="the house", moves=False)
+        except Exception as exc:
+            db.log("slotplan.failed", f"{type(exc).__name__}: {exc}", "error")
+            return
+        if pick["source"] != budget.SOURCE_LLM:
+            return
+        old, new = idea["book"][11:16], f"{pick['at']:%H:%M}"
+        idea["book"] = pick["at"].isoformat(timespec="minutes")
+        for k in ("text", "done"):
+            idea[k] = idea[k].replace(old, new)
+        if pick["reason"]:
+            idea["why"] = pick["reason"]
+
     def _carry_out(self, idea: dict, source: str) -> bool:
         from . import audit, budget, db
         res = audit.execute(self.adapter, idea["device_id"], idea["actions"],

@@ -102,6 +102,31 @@ def chat(cfg: dict, messages: list[dict], tools: list[dict] | None = None,
     return data["choices"][0]["message"]
 
 
+def pick(cfg: dict | None, system: str, user: str, ids: list[str]) -> tuple:
+    """Ask for one id out of `ids`, as {"plan": id, "reason": "..."}.
+
+    Returns (id or None, reason, source, trace). None means the caller's own
+    rule decides: no model, a bad answer, or an id that was not offered."""
+    from . import budget
+    trace = {"prompt": system, "model_input": user, "model_output": None}
+    if not (cfg and available(cfg)):
+        return None, "", budget.SOURCE_RULES, trace
+    try:
+        msg = chat(cfg, [{"role": "system", "content": system}, {"role": "user", "content": user}],
+                   temperature=0, max_tokens=150, json_mode=True, timeout=8)
+        text = (msg.get("content") if isinstance(msg, dict) else str(msg)) or ""
+        trace["model_output"] = text
+        data = json.loads(text[text.find("{"):text.rfind("}") + 1])
+        if data.get("plan") not in ids:
+            return None, "", budget.SOURCE_OVERRIDE, trace
+        why = data.get("reason")
+        return (data["plan"], " ".join(why.split())[:140] if isinstance(why, str) else "",
+                budget.SOURCE_LLM, trace)
+    except Exception as exc:
+        trace["model_output"] = trace["model_output"] or f"(model unavailable: {type(exc).__name__})"
+        return None, "", budget.SOURCE_FALLBACK, trace
+
+
 def _call(cfg: dict, messages: list[dict]) -> str:
     return chat(cfg, messages, json_mode=True).get("content") or ""
 

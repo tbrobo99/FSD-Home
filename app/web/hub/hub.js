@@ -281,6 +281,12 @@ const ACTION = {
 };
 /* Compact Level 2 approval presentation. */
 const APPROVAL_UI = {
+  eco_ac: {
+    icon: "ac",
+    approve: "Raise 2°",
+    purpose: "Reduce peak-hour power use",
+    warning: ""
+  },
   stop_dryer: {
     icon: "dryer",
     approve: "Stop dryer",
@@ -474,6 +480,7 @@ function viewHome() {
       <div class="status-top"><i class="dot ${head[1]}"></i><div><b>${esc(head[0])}</b><span class="small muted">${esc(headline || t("calmSub"))}</span></div></div>
       <div class="risks">${scores.map(([k, v]) => `<div class="risk ${riskLevel(v)}"><b>${v}</b><span>${t(k)}</span>${quietFor(k) ? `<em class="quiet">${t("quiet")(quietFor(k))}</em>` : ""}</div>`).join("")}</div>
     </section>
+    ${laterCard()}
     ${ideasCard()}
     ${justNow()}
     <section class="card"><button class="sec" type="button" data-go="devices"><h2>${t("map")}</h2><span class="faint">${ico("i-right", "ic sm")}</span></button>
@@ -493,6 +500,15 @@ function quietFor(label) {
   return left > 60 && firing && !asking ? Math.ceil(left / 60) : 0;
 }
 
+/* "Run it later?" -- outside Extreme saving the house asks before it puts a
+   chore off. Yes books it, No starts it now. */
+function laterCard() {
+  return ((pro && pro.later) || []).map((q) => `<section class="card ideas later"><div class="sec"><h2>${q.what ? "Make room?" : q.running ? "Over your kW limit" : "Run it later?"}</h2></div>
+    <div class="idea"><b>${esc(q.what || q.device)}</b>
+      <span class="small muted">${esc(q.why.charAt(0).toUpperCase() + q.why.slice(1))}${q.saves >= 1 ? ` · waiting saves about ${esc(q.symbol)}${Math.round(q.saves).toLocaleString()}` : ""}</span>
+      <div class="two"><button class="btn ghost" type="button" data-advice-dismiss="${esc(q.id)}">${q.what ? "No" : q.running ? "No, leave it on" : "No, start now"}</button><button class="btn" type="button" data-advice-accept="${esc(q.id)}">${q.what ? "Yes" : q.time ? `Yes, at ${esc(q.time)}` : "Yes, switch off"}</button></div></div></section>`).join("");
+}
+
 /* Saving ideas waiting for an answer (Strict Mode). The AI picked them from
    options the code built; nothing changes until "Yes". */
 function ideasCard() {
@@ -502,7 +518,7 @@ function ideasCard() {
   return `<section class="card ideas"><div class="sec"><h2>Saving ideas</h2><span class="tiny faint">${byAi ? "picked by the AI" : "picked by the rules"}</span></div>
     ${ideas.map((i) => `<div class="idea"><b>${esc(i.text.charAt(0).toUpperCase() + i.text.slice(1))}</b>
       ${i.why ? `<span class="small muted">${esc(i.why)}</span>` : ""}
-      <span class="tiny faint">Saves about ${Number(i.saves_kw).toFixed(2)} kW · ${esc(i.symbol || "")}${Number(i.saves_per_hour || 0).toLocaleString()} an hour</span>
+      <span class="tiny faint">${i.kind === "better_time" ? "Same price, a better hour" : `Saves about ${Number(i.saves_kw).toFixed(2)} kW · ${esc(i.symbol || "")}${Number(i.saves_per_hour || 0).toLocaleString()} an hour`}</span>
       <div class="two"><button class="btn ghost" type="button" data-advice-dismiss="${esc(i.id)}">No</button><button class="btn" type="button" data-advice-accept="${esc(i.id)}">Yes</button></div></div>`).join("")}
     <span class="tiny faint">Nothing changes until you say yes. With Extreme saving on, the house does these itself.</span></section>`;
 }
@@ -745,7 +761,8 @@ function approvalCardHtml(approval) {
           ({
             dryer: "i-dryer",
             cooktop: "i-cooktop",
-            washer: "i-washer"
+            washer: "i-washer",
+            ac: "i-ac"
           })[data.icon] || "i-devices"
         )}</span>
       <div>
@@ -1429,7 +1446,7 @@ document.addEventListener("click", async (ev) => {
   if (el.dataset.adviceAccept || el.dataset.adviceDismiss) {
     const id = el.dataset.adviceAccept || el.dataset.adviceDismiss;
     const r = await api(`/api/advice/${id}/${el.dataset.adviceAccept ? "accept" : "dismiss"}`, { method: "POST", body: "{}" }).catch(() => ({}));
-    toast(r.error || (el.dataset.adviceAccept ? (r.message || "Done").replace(/^./, (c) => c.toUpperCase()) : "OK, not now"));
+    toast(r.error || (el.dataset.adviceAccept ? (r.message || "Done").replace(/^./, (c) => c.toUpperCase()) : r.message || "OK, not now"));
     return refresh();
   }
   if (el.id === "extremeToggle") {
