@@ -50,12 +50,14 @@ tbrobo99@outlook.com}
 \maketitle
 
 \begin{abstract}
-Modern smart homes leave users to juggle separate appliance apps, watch for indoor hazards and coordinate high-wattage appliances themselves. We present \textbf{FSD-Home (Full Self-Driving Home Orchestration)}, a proactive agent that reads real-time IoT telemetry (temperature, humidity, appliance power draw and compressor duty cycles) together with household schedules to predict environmental and energy risks---post-wash mold, kitchen heat spikes and peak-time load surges---before they escalate. A Tesla-inspired risk-graded framework keeps the user in control: Level~1 adjustments run automatically with a plain-language note, Level~2 actions ask for per-action approval, and every decision is written to an append-only audit trail. The household sets a monthly energy budget (kWh) and an optional maximum load (kW) once, and inside these limits the agent manages loads on its own. A single gate returns ALLOW, BLOCK or DELAY for every path that can start an appliance; when a start would pass the load limit, a language model chooses among plans the rules prepare: make room, book it for later, switch it off, or go over by the least. An opt-in Extreme saving mode goes further: it caps the load in the peak band at 70 percent of the limit, lets no chore run into the peak, does not set cooling below 26~$^\circ$C, gives each day its share of the monthly budget, and carries out the energy advisor's load-lowering suggestions without asking. In a one-week simulation, shifting chores out of the peak cut the time-of-use cost by 8 percent, the 3~kW limit removed every overload caused by a movable load, and Extreme saving lowered cost by 11 percent and energy use by 3 percent, with every chore still done.
+Modern smart homes leave users to juggle separate appliance apps, watch for indoor hazards and coordinate high-wattage appliances themselves. We present \textbf{FSD-Home (Full Self-Driving Home Orchestration)}, a proactive agent that reads real-time IoT telemetry (temperature, humidity, appliance power draw and compressor duty cycles) together with household schedules to predict environmental and energy risks---post-wash mold, kitchen heat spikes and peak-time load surges---before they escalate. A Tesla-inspired risk-graded framework keeps the user in control: Level~1 adjustments run automatically with a plain-language note, Level~2 actions ask for per-action approval, and every decision is written to an append-only audit trail. The household sets a monthly energy budget (kWh) and an optional maximum load (kW) once. In the default Strict Mode the agent recommends savings and asks before it delays a chore, pauses a load or changes the air conditioner. If the user declines, nothing is changed. In the optional Extreme saving mode the agent carries out these actions without asking. A single gate returns ALLOW, BLOCK or DELAY for every path that can start an appliance; when a start would pass the load limit, a language model chooses among plans the rules prepare: make room, book it for later, switch it off, or go over by the least. In Extreme saving the peak-band limit is 70 percent of the kW limit, the language model chooses the start time of each waiting chore (a wash has to finish between 07:00 and 23:00), and the air conditioner can be paused for up to one hour while cooking so that the house stays under the limit. Cooking appliances are not controlled, and cooling is not set below 26~$^\circ$C. In a one-week simulation, the time above 3~kW was 490 minutes without FSD-Home. In Strict Mode it was 277 minutes when half of the suggestions were accepted and 210 minutes when all were accepted; the acceptance rate is an assumption. In Extreme saving it was 10 minutes, peak-band energy was 37 percent lower, cost 11 percent lower and energy use 3 percent lower, and all chores were completed.
 \end{abstract}
 
 \begin{IEEEkeywords}
 Smart Home Orchestration, FSD-Home, Full Self-Driving Home, Risk-Graded Autonomy, Energy Load-Balancing, Environmental Sustainability, Level 1 and Level 2 Control, Functional Safety, Energy Budget, Demand Limiting, Load Shifting, LG ThinQ Ecosystem.
 \end{IEEEkeywords}
+
+{\urlstyle{same}\textbf{Project resources.} Demonstration video: \url{https://youtu.be/PJD2ORzbgiU}. Source code: \url{https://github.com/tbrobo99/FSD-Home}.\par}
 
 \section{Introduction}
 
@@ -74,12 +76,12 @@ Current commercial tools offer strong single-device features: LG AI DD\textsuper
 \begin{itemize}
     \item \textbf{FR-1 (Real-Time Environmental \& Power Telemetry Perception):} Continuously sample indoor temperature, humidity, drum moisture decay, door contact, household presence (\texttt{user\_home}), compressor duty cycle, and wattage at 1~Hz.
     \item \textbf{FR-2 (Predictive Environmental Hazard \& Energy Modeling):} Deterministically compute the Mold Risk Index (MRI), Thermal Overload Index (TOI), Heat Stress Index (HSI) and Power Load Index (PLI) to trigger interventions at a threshold of $50.0$.
-    \item \textbf{FR-3 (Level 1 \& Level 2 Action Framework):} Enforce a strict 10-action whitelist separating automatic eco/comfort adjustments (Level 1) from per-action approval-gated interventions (Level 2). For the energy risk, setting the budget (FR-8) is the user's authorisation, so its Level~2 actions run without a separate question; every other risk keeps per-action approval.
+    \item \textbf{FR-3 (Level 1 \& Level 2 Action Framework):} Enforce a strict 10-action whitelist separating automatic eco/comfort adjustments (Level 1) from per-action approval-gated interventions (Level 2). For the energy risk, turning on Extreme saving (FR-8) is the user's authorisation, so its actions run without a separate question; in Strict Mode they are asked first, and every other risk keeps per-action approval.
     \item \textbf{FR-4 (Inclusive UI/UX \& Per-Action Consent Overlay):} Provide WCAG 2.2 compliant touch controls, separate approval prompts per Level 2 action, supplementary spoken prompts (text-to-speech in the earlier \texttt{/soft/} interface; the default hub is touch and text only so far), manual quiet-period status review, and truthful adapter-grounded result messages.
     \item \textbf{FR-5 (Fail-Safe Default \& Pre-Execution Safety Policy):} Enforce a 300-second approval expiration defaulting to safe standby, pre-execution state/risk revalidation, cooktop presence and auto-off safeguards, and dryer restart reminders.
     \item \textbf{FR-6 (Structured Append-Only Audit Trail):} Maintain an immutable SQLite \texttt{audit\_log} linking risk triggers, per-action approvals (\texttt{approval\_id}), and actual device execution outcomes.
     \item \textbf{FR-7 (Energy \& Environment Savings Report):} Estimate, from executed actions in the audit trail only, the energy saved (kWh), peak energy shifted (kWh), cost saved (local currency) and CO$_2$ avoided (kg) for today and this week, priced for the household's country or state, and show them as labelled estimates with their assumptions.
-    \item \textbf{FR-8 (Energy Budget and Maximum Load Limit):} Let the household set a monthly energy budget (kWh) and an optional maximum instantaneous load (kW). Before any appliance is started or its load raised by the house or by a command --- on every such path; a Level~2 action the user has just confirmed is the user's own decision and is revalidated instead (FR-5), and an explicit manual override is recorded as one --- decide ALLOW, BLOCK or DELAY: block what does not fit the remaining budget or lies outside autonomous authority (oven, cooktop); move a not-yet-running washer, dryer or dishwasher out of the peak band or past the load limit and start it later by itself; re-check a booked start when it comes due; when a start --- including one made by hand at the appliance --- would pass the load limit, let a load planner list every safe plan and the language model choose one, the plans and their resulting load being computed in code; let a language-model advisor propose load-lowering changes inside these limits --- as questions in Strict Mode, carried out by the house in Extreme saving; when the household turns on Extreme saving, tighten the limit in the peak band, keep chores from running into it, ease cooling to 26~$^\circ$C and pace the budget per day; refuse a start when the budget cannot be read (fail closed); and record every verdict with its source and, for a model decision, the actual prompt, input and output.
+    \item \textbf{FR-8 (Energy Budget and Maximum Load Limit):} Let the household set a monthly energy budget (kWh) and an optional maximum instantaneous load (kW). Before any appliance is started or its load raised by the house or by a command --- on every such path; a Level~2 action the user has just confirmed is the user's own decision and is revalidated instead (FR-5), and an explicit manual override is recorded as one --- decide ALLOW, BLOCK or DELAY: block what does not fit the remaining budget or lies outside autonomous authority (oven, cooktop); move a not-yet-running washer, dryer or dishwasher out of the peak band or past the load limit (in Strict Mode only after the user accepts, in Extreme saving at a time the language model selects from safe options); re-check a booked start when it comes due; when a start --- including one made by hand at the appliance --- would pass the load limit, let a load planner list every safe plan and the language model choose one, the plans and their resulting load being computed in code; let a language-model advisor propose load-lowering changes inside these limits --- as questions in Strict Mode, carried out by the house in Extreme saving; when the household turns on Extreme saving, tighten the limit in the peak band, keep chores from running into it, keep the house under the kW limit by pausing cooling during cooking, ease cooling to 26~$^\circ$C and pace the budget per day; refuse a start when the budget cannot be read (fail closed); and record every verdict with its source and, for a model decision, the actual prompt, input and output.
 \end{itemize}
 
 \subsection{Non-Functional Requirements (NFR)}
@@ -151,8 +153,8 @@ Table~\ref{tab:roles} gives each member's role and responsibilities.
 \midrule
 User & Ruitan Sun & Identify user needs, provide feedback, and help ensure the service meets user expectations. \\
 Customer & Soo Young Song & Functional safety boundaries, Level 2 approval threshold definitions, audit log schema. \\
-Software Developer & Tang Bin & General backend part: Agentic loop (\texttt{proactive.py}), risk engine (\texttt{risk.py}), telemetry generator (\texttt{sensors.py}). \\
-Development Manager & Ha Yun Kim & System architecture design, LaTeX document formatting, UI design and accessibility validation. \\
+Software Developer & Tang Bin & Agentic loop (\texttt{proactive.py}), risk engine (\texttt{risk.py}), telemetry generator (\texttt{sensors.py}); safety policy and approval queue; conversational agent (\texttt{agent.py}, \texttt{nlu.py}); web interface. \\
+Development Manager & Ha Yun Kim & System architecture design; energy budget, load planner, Strict/Extreme modes and savings report (FR-7, FR-8); UI design and accessibility validation; LaTeX document. \\
 \bottomrule
 \end{tabular}
 \end{center}
@@ -335,7 +337,7 @@ E_{\text{month}} \mathrel{+}= \frac{P\,\Delta t}{3.6\times10^{6}}\ \text{kWh}, \
 \end{equation}
 Sampling by elapsed time rather than by tick count means a paused process does not under-count, a repeated or backward timestamp adds nothing, and a new month (key \texttt{YYYY-MM}) starts a fresh row. The same call keeps the latest load $L$ for the kW check.
 
-\textbf{Decision.} \texttt{can\_start(device, actions)} is the single decision (Algorithm~\ref{alg:canstart}). It is called by the proactive loop, the chat command path, the model's tool loop, the raw control API and the scheduler. The estimate of a start is the appliance's rated draw $P_d$ (the same LG figures as the simulator) times a nominal run time, and it is always labelled an estimate. A start is checked against the remaining budget $B - E_{\text{month}}$ and, if the household set one, against the load limit $L_{\max}$: $L + P_d > L_{\max}$. Table~\ref{tab:verdicts} summarises the outcome per kind of load. A DELAY becomes a real job in the SQLite scheduler, and the chat reply says why and when, e.g.\ ``Not now. The house is drawing 1.8~kW and Balcony Dryer would take it to 3.2~kW, over your 3~kW limit. Booked for 22:00; it will start by itself then if it fits.''
+\textbf{Decision.} \texttt{can\_start(device, actions)} is the single decision (Algorithm~\ref{alg:canstart}). It is called by the proactive loop, the chat command path, the model's tool loop, the raw control API and the scheduler. The estimate of a start is the appliance's rated draw $P_d$ (the same LG figures as the simulator) times a nominal run time, and it is always labelled an estimate. A start is checked against the remaining budget $B - E_{\text{month}}$ and, if the household set one, against the load limit $L_{\max}$: $L + P_d > L_{\max}$. Table~\ref{tab:verdicts} summarises the outcome per kind of load. In Strict Mode a DELAY is first shown as a question (``Run it later?'', \texttt{app/later.py}). If the user selects Yes, the start is booked; if the user selects No, the appliance starts now. If there is no answer within 10 minutes, nothing is changed. In Extreme saving, or after a Yes, a DELAY becomes a real job in the SQLite scheduler, and the reply says why and when, e.g.\ ``Not now. The house is drawing 1.8~kW and Balcony Dryer would take it to 3.2~kW, over your 3~kW limit. Booked for 22:00; it will start by itself then if it fits.''
 
 \begin{algorithm}[!t]
 \caption{Energy Gate: \textsc{can\_start} and the Due-Job Re-Check}
@@ -457,9 +459,9 @@ Candidates:
 \textbf{Energy addendum} (appended when the risk is the power load)
 \begin{verbatim}
 ENERGY BUDGET (when the risk kind is "energy"):
-The household pre-authorised autonomous energy control
-by setting a monthly kWh budget. You still choose only
-from the listed candidates; you never invent an action.
+The household set a monthly kWh budget and a maximum
+whole-house load. You still choose only from the listed
+candidates; you never invent an action.
 For each candidate that would START or raise the load
 of a device:
   - ALLOW  - the estimated kWh fits the remaining
@@ -639,7 +641,7 @@ The architecture keeps four properties that the requirements depend on. First, \
 
 \begin{figure}[!t]
 \centering
-\includegraphics[width=\columnwidth]{../figures/architecture-v5.png}
+\includegraphics[width=\columnwidth]{../figures/architecture-v6.png}
 \caption{Implemented FSD-Home architecture on AWS Lightsail. Boxes are modules (name and source file), tagged with the functional requirement they implement; directed edges are labelled with what crosses them. Purple: paths running in the demonstration; grey dashed: external data and code-ready connections. Budget~$\cdot$~max~kW, where Extreme saving lives, and the AI advisor loop, which acts on its own picks in Extreme mode, are highlighted.}
 \label{fig:arch-impl}
 \end{figure}
@@ -676,7 +678,8 @@ Table~\ref{tab:dirs} lists the source tree. The core runtime uses only the Pytho
 \texttt{app/devices/} & \texttt{DeviceAdapter}, \texttt{MockAdapter} (12 appliances), \texttt{ThinQAdapter} (dry run) \\
 \texttt{app/web/hub/} & Default interface: Home, Devices, Energy, Activity, Menu \\
 \texttt{app/web/soft/}, \texttt{index.html} & Earlier Figma interface (six languages); console \\
-\texttt{tests/} & 498 unit tests (Windows and Linux, Python 3.10--3.13) \\
+\texttt{app/later.py}, \texttt{slotplan.py}, \texttt{keeper.py} & Strict questions; Extreme saving: model picks chore times, keeps the kW limit (FR-8) \\
+\texttt{tests/} & 592 unit tests (Windows and Linux, Python 3.10--3.13) \\
 \texttt{eval/} & Intent-parser regression, latency, simulated week (FR-8) \\
 \texttt{docs/} & This paper, figures, screenshots \\
 \bottomrule
@@ -684,65 +687,70 @@ Table~\ref{tab:dirs} lists the source tree. The core runtime uses only the Pytho
 \end{table}
 
 \subsection{Sensor Simulator (\texttt{app/sensors.py})}
-\textbf{Purpose.} Provide the telemetry FR-1 asks for without physical appliances (NFR-2).
-\textbf{Functionality.} \texttt{SensorSimulator} advances a small physical model once per second: an oven or cooktop heats the kitchen, the range hood and the air conditioner pull it back, the dryer warms the balcony, a sealed washer drum gains humidity while drum ventilation removes it, and the refrigerator's compressor duty cycle follows its external temperature probe. \texttt{note\_action()} feeds every executed command back into the model so that interventions have visible effects. \texttt{apply\_scenario()} loads the deterministic starting states used in the use cases (\texttt{idle}, \texttt{mold}, \texttt{oven}, \texttt{oven\_running}), and \texttt{record()} appends every snapshot to \texttt{data/sensors/readings.jsonl} and rewrites \texttt{latest.csv}. The day's cooking sessions are read from a local JSON calendar.
+The simulator provides the telemetry that FR-1 requires without physical appliances (NFR-2).
+\texttt{SensorSimulator} advances a small physical model once per second: an oven or cooktop heats the kitchen, the range hood and the air conditioner pull it back, the dryer warms the balcony, a sealed washer drum gains humidity while drum ventilation removes it, and the refrigerator's compressor duty cycle follows its external temperature probe. \texttt{note\_action()} feeds every executed command back into the model so that interventions have visible effects. \texttt{apply\_scenario()} loads the deterministic starting states used in the use cases (\texttt{idle}, \texttt{mold}, \texttt{oven}, \texttt{oven\_running}), and \texttt{record()} appends every snapshot to \texttt{data/sensors/readings.jsonl} and rewrites \texttt{latest.csv}. The day's cooking sessions are read from a local JSON calendar.
 It also reports the whole-house load (\texttt{total\_load\_w}) and the time-of-use band (\texttt{tariff}), which a scenario sets so that a demonstration behaves the same at any hour, and keeps a per-signal history for the 30-minute trend. Scenarios \texttt{heatwave} and \texttt{peak} exercise HSI and PLI.
 \textbf{Origin.} Written for this project; standard library only.
 
 \subsection{Risk Engine (\texttt{app/risk.py})}
-\textbf{Purpose.} Turn a snapshot into the two explainable indices of FR-2.
-\textbf{Functionality.} \texttt{mold\_risk()}, \texttt{thermal\_risk()}, \texttt{heat\_health\_risk()} and \texttt{energy\_risk()} implement the four indices of FR-2 and return a \texttt{Risk} object with the score, the headline metric, a 30-minute prediction from a least-squares slope (\texttt{slope\_per\_second()}), and a \texttt{drivers} dictionary that names every input that contributed points. A risk that does not apply (washer open, no heat source and no cooking scheduled) returns \texttt{None}. \texttt{evaluate()} returns all applicable risks, highest score first.
-\textbf{Why.} The indices are closed-form and untrained, so each point of a score can be explained to the user and checked in a unit test.
+The risk engine turns a snapshot into the explainable indices of FR-2.
+\texttt{mold\_risk()}, \texttt{thermal\_risk()}, \texttt{heat\_health\_risk()} and \texttt{energy\_risk()} implement the four indices of FR-2 and return a \texttt{Risk} object with the score, the headline metric, a 30-minute prediction from a least-squares slope (\texttt{slope\_per\_second()}), and a \texttt{drivers} dictionary that names every input that contributed points. A risk that does not apply (washer open, no heat source and no cooking scheduled) returns \texttt{None}. \texttt{evaluate()} returns all applicable risks, highest score first.
+The indices are closed-form and untrained, so each point of a score can be explained to the user and checked in a unit test.
 
 \subsection{Safety Policy (\texttt{app/policy.py})}
-\textbf{Purpose.} Hold the single list of actions the house may take and the tier of each (FR-3).
-\textbf{Functionality.} \texttt{ACTION\_TIERS} is the ten-action whitelist of Table~\ref{tab:whitelist}. \texttt{candidates(risk, snapshot)} proposes only the actions that make sense in the current state (a range hood that is already on is not proposed), and \texttt{tier\_of()} returns Level~2 for any unknown name, so a mistake can only make an action more restricted. A unit test checks that the whitelist and the set of actions \texttt{candidates()} can produce are identical.
+The policy holds the single list of actions the house may take and the tier of each (FR-3).
+\texttt{ACTION\_TIERS} is the ten-action whitelist of Table~\ref{tab:whitelist}. \texttt{candidates(risk, snapshot)} proposes only the actions that make sense in the current state (a range hood that is already on is not proposed), and \texttt{tier\_of()} returns Level~2 for any unknown name, so a mistake can only make an action more restricted. A unit test checks that the whitelist and the set of actions \texttt{candidates()} can produce are identical.
 
 \subsection{Proactive Engine (\texttt{app/proactive.py})}
-\textbf{Purpose.} Run Algorithm~\ref{alg:control}.
-\textbf{Functionality.} \texttt{ProactiveEngine.tick()} takes a snapshot, evaluates both risks, writes one \texttt{risk.triggered} row when a risk crosses its threshold, and calls \texttt{\_intervene()} for every risk that is neither in its cooldown nor already waiting for an answer. \texttt{\_intervene()} asks the LLM Client to rank the Level~1 candidates (\texttt{\_decide()}), revalidates and executes them through the Audit Gate, and creates one approval per Level~2 candidate (energy-risk candidates are pre-authorised by the budget and run directly). \texttt{confirm()} revalidates the approved action against a fresh snapshot: the approval must still be valid, the risk must still be active, and the device must still be in the state the question described. \texttt{preheat\_cooktop} is the exception: it prepares a meal rather than relieving the overload, so it is checked against the meal (someone at home, cooking still scheduled within 30 minutes, cooktop still off). On every tick \texttt{\_cooktop\_guard()} switches a preheated cooktop off when no cooking starts within 5 minutes of the scheduled time or after 30 minutes of continuous running, and \texttt{\_dryer\_followup()} sends one restart reminder after a confirmed dryer stop once the overload clears. \texttt{state()} exposes live scores, pending approvals, quiet periods, heat load and the interlock timers to the UI.
+The proactive engine runs Algorithm~\ref{alg:control}.
+\texttt{ProactiveEngine.tick()} takes a snapshot, evaluates both risks, writes one \texttt{risk.triggered} row when a risk crosses its threshold, and calls \texttt{\_intervene()} for every risk that is neither in its cooldown nor already waiting for an answer. \texttt{\_intervene()} asks the LLM Client to rank the Level~1 candidates (\texttt{\_decide()}), revalidates and executes them through the Audit Gate, and creates one approval per Level~2 candidate (energy-risk candidates run directly only when Extreme saving is on; in Strict Mode the user is asked first). \texttt{confirm()} revalidates the approved action against a fresh snapshot: the approval must still be valid, the risk must still be active, and the device must still be in the state the question described. \texttt{preheat\_cooktop} is the exception: it prepares a meal rather than relieving the overload, so it is checked against the meal (someone at home, cooking still scheduled within 30 minutes, cooktop still off). On every tick \texttt{\_cooktop\_guard()} switches a preheated cooktop off when no cooking starts within 5 minutes of the scheduled time or after 30 minutes of continuous running, and \texttt{\_dryer\_followup()} sends one restart reminder after a confirmed dryer stop once the overload clears. \texttt{state()} exposes live scores, pending approvals, quiet periods, heat load and the interlock timers to the UI.
 Every action it runs on its own first passes \texttt{budget.gate()}; a DELAY becomes a booked job and a message (``It is scheduled for 22:00. Your budget has not been spent yet.''), and \texttt{\_trace\_decision()} stores the prompt, input and output of each model decision.
-\textbf{Why.} Keeping the timer, the risk check and the safety gates in deterministic code means a slow, unavailable or wrong model can delay a Level~1 choice but can never execute a Level~2 action.
+Keeping the timer, the risk check and the safety gates in deterministic code means a slow, unavailable or wrong model can delay a Level~1 choice but can never execute a Level~2 action.
 
 \subsection{Approval Queue (\texttt{app/approval.py})}
-\textbf{Purpose.} Hold Level~2 requests until the user answers (FR-4, FR-5).
-\textbf{Functionality.} \texttt{ApprovalQueue.propose()} creates one \texttt{Approval} per action with its own identifier, plain-language question, risk score and a deadline 300~s ahead. \texttt{confirm()} re-checks the deadline itself, so an answer that arrives between two ticks after the deadline is treated as an expiry; \texttt{decline()} and \texttt{expire\_due()} close requests without executing anything. Every transition writes an \texttt{approval.*} audit row. Pending approvals live in memory only, so a restart drops them --- which, under the fail-safe default, means nothing runs.
+The approval queue holds Level~2 requests until the user answers (FR-4, FR-5).
+\texttt{ApprovalQueue.propose()} creates one \texttt{Approval} per action with its own identifier, plain-language question, risk score and a deadline 300~s ahead. \texttt{confirm()} re-checks the deadline itself, so an answer that arrives between two ticks after the deadline is treated as an expiry; \texttt{decline()} and \texttt{expire\_due()} close requests without executing anything. Every transition writes an \texttt{approval.*} audit row. Pending approvals live in memory only, so a restart drops them --- which, under the fail-safe default, means nothing runs.
 
 \subsection{Energy Budget Gate (\texttt{app/budget.py})}
-\textbf{Purpose.} Make one decision about energy for every path by which the house or a command can start a load (FR-8).
-\textbf{Functionality.} \texttt{accrue()} integrates the 1~Hz load into the month's kWh and keeps the latest load; \texttt{can\_start()} implements Algorithm~\ref{alg:canstart}; \texttt{gate()} calls it and appends the verdict to \texttt{energy\_decisions} and \texttt{audit\_log} before any adapter call; \texttt{set\_budget()} and \texttt{set\_max\_kw()} store the household's limits (\texttt{energy\_state}, \texttt{energy\_settings}); \texttt{state()} feeds the Energy tab through \texttt{GET /api/budget}. Callers: the proactive engine, \texttt{Agent}, the tool loop (\texttt{tools.py}), \texttt{POST /api/control} and the \texttt{Scheduler}, which calls it again when a booked job comes due.
+The budget gate makes one energy decision for every path by which the house or a command can start a load (FR-8).
+\texttt{accrue()} integrates the 1~Hz load into the month's kWh and keeps the latest load; \texttt{can\_start()} implements Algorithm~\ref{alg:canstart}; \texttt{gate()} calls it and appends the verdict to \texttt{energy\_decisions} and \texttt{audit\_log} before any adapter call; \texttt{set\_budget()} and \texttt{set\_max\_kw()} store the household's limits (\texttt{energy\_state}, \texttt{energy\_settings}); \texttt{state()} feeds the Energy tab through \texttt{GET /api/budget}. Callers: the proactive engine, \texttt{Agent}, the tool loop (\texttt{tools.py}), \texttt{POST /api/control} and the \texttt{Scheduler}, which calls it again when a booked job comes due.
 \texttt{set\_extreme()} switches Extreme saving on or off; while it is on, \texttt{can\_start()} uses 70\% of the kW limit in the peak band (\texttt{EXTREME\_PEAK\_FACTOR}), books a movable load that would still be running when the peak starts, eases cooling below 26~$^\circ$C (\texttt{eco\_setpoints()}) and checks the day's share of the budget (\texttt{today\_used()}, \texttt{pacing()}) --- the four rules of Section~\ref{sec:fr8}.
-\textbf{Why.} Putting the rule in one function, instead of in each path, is what makes the budget a limit rather than a convention: a fifth path added later has one call to make, and a test can prove it was made.
+Putting the rule in one function, instead of in each path, is what makes the budget a limit rather than a convention: a fifth path added later has one call to make, and a test can prove it was made.
 
 \subsection{Load Planner (\texttt{app/loadplan.py})}
-\textbf{Purpose.} Decide what happens when a start would take the house over its kW limit (FR-8).
-\textbf{Functionality.} \texttt{budget.gate()} hands an over-limit start to the planner. \texttt{shed\_options()} lists what can give way (an air conditioner 2~$^\circ$C warmer, at most 28~$^\circ$C and never during heat stress; the dehumidifier off when no mold risk is active; a running chore paused and booked), never touching the refrigerator, air cleaning, the range hood or cooking. \texttt{build\_plans()} turns these into the plans of Table~\ref{tab:plans}, \texttt{choose()} lets the model pick one with its prompt, input and output kept, and \texttt{choose\_by\_rules()} applies a fixed order when there is no model or its answer is not one of the plans. \texttt{run\_steps()} carries out the chosen steps through the Audit Gate, and \texttt{next\_slot()} gives the booking time.
-\textbf{Why.} A gate that can only refuse cannot handle a load switched on at the appliance itself (Use Case~16); listing the plans in code keeps the model to a choice among safe ones.
+The load planner decides what happens when a start would take the house over its kW limit (FR-8).
+\texttt{budget.gate()} hands an over-limit start to the planner. \texttt{shed\_options()} lists what can give way (an air conditioner 2~$^\circ$C warmer, at most 28~$^\circ$C and never during heat stress; the dehumidifier off when no mold risk is active; a running chore paused and booked), never touching the refrigerator, air cleaning, the range hood or cooking. \texttt{build\_plans()} turns these into the plans of Table~\ref{tab:plans}, \texttt{choose()} lets the model pick one with its prompt, input and output kept, and \texttt{choose\_by\_rules()} applies a fixed order when there is no model or its answer is not one of the plans. \texttt{run\_steps()} carries out the chosen steps through the Audit Gate, and \texttt{next\_slot()} gives the booking time.
+A gate that can only refuse cannot handle a load switched on at the appliance itself (Use Case~16); listing the plans in code keeps the model to a choice among safe ones.
+
+\subsection{Strict Questions and Extreme Saving (\texttt{app/later.py}, \texttt{slotplan.py}, \texttt{keeper.py})}
+These modules ask the user before energy actions in Strict Mode and carry them out automatically in Extreme saving (FR-8).
+In Strict Mode, \texttt{later.ask()} shows a DELAY as the question ``Run it later?'' and \texttt{ask\_room()} shows a make-room plan as ``Make room?''. Yes books the start or carries out the plan, and No starts the appliance immediately, although the monthly budget is still checked. Questions expire after 10 minutes without any change. In Extreme saving, \texttt{slotplan.options()} lists the possible start times for a waiting chore. Each time is outside the peak band, does not overlap another booked chore, and lets a wash finish between 07:00 and 23:00 so that the laundry can be taken out. The model selects one time by its identifier through \texttt{llm.pick()}. \texttt{LimitKeeper} checks the load while Extreme saving is on. If cooking takes the house over the limit, it pauses the air conditioner for at most 60 minutes, turns off an unneeded dehumidifier or pauses a chore, and restores them when the load is low enough. Cooking appliances, the range hood, the refrigerator, air cleaning and cooling during heat stress are excluded. If the model is unavailable or its reply is invalid, the first option, which is the rule-based default, is used.
+We changed the design so that Strict Mode only makes recommendations, while Extreme saving keeps the kW limit and saves more. Because the options are generated in code, the model can change the timing but cannot exceed the limits.
 
 \subsection{Energy Advisor (\texttt{app/advisor.py})}
-\textbf{Purpose.} Look for savings the household did not ask for, in the two modes the household chooses between (FR-8).
-\textbf{Functionality.} At most every 10~minutes, or on \emph{Find saving ideas now}, \texttt{Advisor.run()} asks \texttt{options()} for every change that is safe now and lowers the load: cooling set to 26~$^\circ$C, an air conditioner off while nobody is home, the dehumidifier off with no mold risk, a chore paused until after the peak. Anything an active risk depends on is excluded. \texttt{choose()} lets the model pick up to three with one sentence each (prompt in Fig.~\ref{fig:prompt4}); without a model \texttt{choose\_by\_rules()} takes the first three in order of least comfort cost. In \emph{Strict Mode} each pick becomes a \emph{Saving ideas} card with \emph{No} and \emph{Yes}; \texttt{accept()} re-checks the device and runs it, and \texttt{dismiss()} hides the idea for an hour. With \emph{Extreme saving} on, \texttt{\_carry\_out()} runs the picks at once through the Audit Gate and the house reports them under \emph{Just now}.
-\textbf{Why.} This is the one place where the model starts an action without a question, so its powers are kept narrow: it can only choose from the list the rules wrote, every option lowers the load, and every execution is audited with its source (\texttt{llm} or \texttt{rules}).
+The advisor looks for savings the household did not ask for, in both energy modes (FR-8).
+At most every 10~minutes, or on \emph{Find saving ideas now}, \texttt{Advisor.run()} asks \texttt{options()} for every change that is safe now and lowers the load: cooling set to 26~$^\circ$C, an air conditioner off while nobody is home, the dehumidifier off with no mold risk, a chore paused until after the peak. Anything an active risk depends on is excluded. \texttt{choose()} lets the model pick up to three with one sentence each (prompt in Fig.~\ref{fig:prompt4}); without a model \texttt{choose\_by\_rules()} takes the first three in order of least comfort cost. In \emph{Strict Mode} each pick becomes a \emph{Saving ideas} card with \emph{No} and \emph{Yes}; \texttt{accept()} re-checks the device and runs it, and \texttt{dismiss()} hides the idea for an hour. With \emph{Extreme saving} on, \texttt{\_carry\_out()} runs the picks at once through the Audit Gate and the house reports them under \emph{Just now}.
+This is the one place where the model starts an action without a question, so its powers are kept narrow: it can only choose from the list the rules wrote, every option lowers the load, and every execution is audited with its source (\texttt{llm} or \texttt{rules}).
 
 \subsection{Audit Gate and Persistence (\texttt{app/audit.py}, \texttt{app/db.py})}
-\textbf{Purpose.} Make every device write traceable (FR-6).
-\textbf{Functionality.} \texttt{audit.execute()} writes \texttt{action.intent}, calls the adapter, then writes \texttt{action.executed} or \texttt{action.failed}; if the intent row cannot be written the adapter is never called. \texttt{audit.blocked()} records actions that were refused (unknown name, failed revalidation, declined or expired request). \texttt{db.py} creates the \texttt{audit\_log} table with \texttt{BEFORE UPDATE} and \texttt{BEFORE DELETE} triggers that abort any change, and also stores chat messages, debug logs and scheduled jobs in the same SQLite file (WAL mode).
+The audit gate makes every device write traceable (FR-6).
+\texttt{audit.execute()} writes \texttt{action.intent}, calls the adapter, then writes \texttt{action.executed} or \texttt{action.failed}; if the intent row cannot be written the adapter is never called. \texttt{audit.blocked()} records actions that were refused (unknown name, failed revalidation, declined or expired request). \texttt{db.py} creates the \texttt{audit\_log} table with \texttt{BEFORE UPDATE} and \texttt{BEFORE DELETE} triggers that abort any change, and also stores chat messages, debug logs and scheduled jobs in the same SQLite file (WAL mode).
 
 \subsection{Device Adapters (\texttt{app/devices/})}
-\textbf{Purpose.} Hide the difference between simulated and real appliances.
-\textbf{Functionality.} \texttt{DeviceAdapter} defines \texttt{list\_devices()}, \texttt{get\_state()} and \texttt{apply()}. \texttt{MockAdapter} simulates twelve appliances (the Styler was added for the load planner) and persists their state under \texttt{DATA\_DIR}; \texttt{ThinQAdapter} maps the same actions onto the LG ThinQ Connect SDK and runs in dry-run mode by default, because real-device payloads must be calibrated per model \cite{lgspec2026}.
+The adapters hide the difference between simulated and real appliances.
+\texttt{DeviceAdapter} defines \texttt{list\_devices()}, \texttt{get\_state()} and \texttt{apply()}. \texttt{MockAdapter} simulates twelve appliances (the Styler was added for the load planner) and persists their state under \texttt{DATA\_DIR}; \texttt{ThinQAdapter} maps the same actions onto the LG ThinQ Connect SDK and runs in dry-run mode by default, because real-device payloads must be calibrated per model \cite{lgspec2026}.
 
 \subsection{HTTP Server and Web UI (\texttt{app/server.py}, \texttt{app/web/})}
-\textbf{Purpose.} Give the household one accessible screen (FR-4).
-\textbf{Functionality.} \texttt{Handler} serves the static interface and a small REST API: \texttt{GET /api/proactive}, \texttt{/api/approvals}, \texttt{/api/audit}, \texttt{/api/savings}, \texttt{/api/regions}, \texttt{/api/snapshot}; \texttt{POST /api/approvals/<id>/confirm} and \texttt{/decline} (the only route into Level~2 execution besides budget-pre-authorised energy actions), \texttt{/api/control}, \texttt{/api/chat} and \texttt{/api/scenario} for demonstrations; \texttt{GET/POST /api/budget} for the energy budget and kW limit, \texttt{GET /api/events} for live alerts, and \texttt{/login} when a password is set. All interfaces are vanilla HTML, CSS and JavaScript with no build step, each designed first in Figma. The default, served at \texttt{/} (\texttt{app/web/hub/}), follows the device-card layout of current smart-home apps: a warm grey canvas, white rounded cards, room chips and round power buttons. It has five tabs: \emph{Home} (the house status with the four risk scores and any quiet period, \emph{Just now} for the actions of the last 15 minutes, a room map whose pins show which appliances are on, favourite devices, and this month's energy against the budget), \emph{Devices} (two-column device cards filtered by room), \emph{Energy} (the month's kWh and cost with an editable monthly budget, the kW limit with the live load, booked starts, the week's savings and the latest gate decisions with their source), \emph{Activity} (the savings estimate and the audit trail in plain language) and \emph{Menu} (talking to the house, country / region, and the demonstration situations). A power button sends the same command a user could say, so a start meets the energy gate and may be booked for later. The earlier Figma interface remains at \texttt{/soft/} for its six interface languages. Level~2 questions appear by themselves in a panel docked above the tab bar: the reason once, then one card per action with its own Yes~/~No and a shared countdown. The panel takes at most about half the screen and scrolls, with no dimmed backdrop, so the rest of the app stays usable while a question waits. In the earlier \texttt{/soft/} interface a language picker (Korean, English, German, French, Spanish, Italian) switches the whole interface, speech recognition and read-aloud, with Korean as its default; the default hub is in English and has no voice input or read-aloud yet. A \emph{Country / region} setting (Korea; the United States on average or one of six states; the United Kingdom, Germany, France, Spain, Italy) sets the language together with the currency, electricity prices and emission factor of the savings report. Both are native selects, so a phone shows its own large picker. Text and signal colours meet WCAG~2.2 AA contrast ($\geq 4.5{:}1$), controls show a visible keyboard focus, touch targets are 44--56~px, and the status line, banner and notifications are ARIA live regions \cite{wcag2023}.
+The server and the web interface give the household one accessible screen (FR-4).
+\texttt{Handler} serves the static interface and a small REST API: \texttt{GET /api/proactive}, \texttt{/api/approvals}, \texttt{/api/audit}, \texttt{/api/savings}, \texttt{/api/regions}, \texttt{/api/snapshot}; \texttt{POST /api/approvals/<id>/confirm} and \texttt{/decline} (the only route into Level~2 execution besides budget-pre-authorised energy actions), \texttt{/api/control}, \texttt{/api/chat} and \texttt{/api/scenario} for demonstrations; \texttt{GET/POST /api/budget} for the energy budget and kW limit, \texttt{GET /api/events} for live alerts, and \texttt{/login} when a password is set. All interfaces are vanilla HTML, CSS and JavaScript with no build step, each designed first in Figma. The default, served at \texttt{/} (\texttt{app/web/hub/}), follows the device-card layout of current smart-home apps: a warm grey canvas, white rounded cards, room chips and round power buttons. It has five tabs: \emph{Home} (the house status with the four risk scores and any quiet period, \emph{Just now} for the actions of the last 15 minutes, a room map whose pins show which appliances are on, favourite devices, and this month's energy against the budget), \emph{Devices} (two-column device cards filtered by room), \emph{Energy} (the month's kWh and cost with an editable monthly budget, the kW limit with the live load, booked starts, the week's savings and the latest gate decisions with their source), \emph{Activity} (the savings estimate and the audit trail in plain language) and \emph{Menu} (talking to the house, country / region, and the demonstration situations). A power button sends the same command a user could say, so a start meets the energy gate and may be booked for later. The earlier Figma interface remains at \texttt{/soft/} for its six interface languages. Level~2 questions appear by themselves in a panel docked above the tab bar: the reason once, then one card per action with its own Yes~/~No and a shared countdown. The panel takes at most about half the screen and scrolls, with no dimmed backdrop, so the rest of the app stays usable while a question waits. In the earlier \texttt{/soft/} interface a language picker (Korean, English, German, French, Spanish, Italian) switches the whole interface, speech recognition and read-aloud, with Korean as its default; the default hub is in English and has no voice input or read-aloud yet. A \emph{Country / region} setting (Korea; the United States on average or one of six states; the United Kingdom, Germany, France, Spain, Italy) sets the language together with the currency, electricity prices and emission factor of the savings report. Both are native selects, so a phone shows its own large picker. Text and signal colours meet WCAG~2.2 AA contrast ($\geq 4.5{:}1$), controls show a visible keyboard focus, touch targets are 44--56~px, and the status line, banner and notifications are ARIA live regions \cite{wcag2023}.
 
 \subsection{Conversational Agent (\texttt{app/agent.py} and related)}
-\textbf{Purpose.} Keep the Phase~1 voice and text assistant working on the same safety path.
-\textbf{Functionality.} \texttt{Agent.handle()} parses commands with a rule-based intent parser (\texttt{nlu.py}); Korean input is first normalised by \texttt{ko.py}. Every start passes \texttt{\_budget\_check()}, which turns a DELAY into a booked job and a plain reply, and every device write goes through \texttt{audit.execute()}; if the gate cannot be read, a start is refused and a switch-off still runs. A message the rules cannot read goes to \texttt{classifier.py}: one JSON-only model call with no tools and no device identifiers, whose label can hand a confident command back to the rule cascade or buy one clarification question, but never an action. Only the third tier, \texttt{agent\_loop.py}, lets the model act: a bounded tool loop of at most eight calls that reaches devices and jobs only through \texttt{tools.ToolBox}, which validates every argument and runs every write through the same gate. \texttt{scenes.py} expands routines such as ``wake the house up'' into per-device actions (the refrigerator always stays on), and \texttt{food.py} answers food-storage questions from the refrigerator's own readings. Messages that are not commands are answered by \texttt{chat.py}, which has no access to adapters and therefore cannot change a device.
+The conversational agent keeps the Phase~1 voice and text assistant on the same safety path.
+\texttt{Agent.handle()} parses commands with a rule-based intent parser (\texttt{nlu.py}); Korean input is first normalised by \texttt{ko.py}. Every start passes \texttt{\_budget\_check()}, which turns a DELAY into a booked job and a plain reply, and every device write goes through \texttt{audit.execute()}; if the gate cannot be read, a start is refused and a switch-off still runs. A message the rules cannot read goes to \texttt{classifier.py}: one JSON-only model call with no tools and no device identifiers, whose label can hand a confident command back to the rule cascade or buy one clarification question, but never an action. Only the third tier, \texttt{agent\_loop.py}, lets the model act: a bounded tool loop of at most eight calls that reaches devices and jobs only through \texttt{tools.ToolBox}, which validates every argument and runs every write through the same gate. \texttt{scenes.py} expands routines such as ``wake the house up'' into per-device actions (the refrigerator always stays on), and \texttt{food.py} answers food-storage questions from the refrigerator's own readings. Messages that are not commands are answered by \texttt{chat.py}, which has no access to adapters and therefore cannot change a device.
 
 \subsection{Live Alerts, Login Gate and Preference Learning}
-\textbf{Purpose.} Run the demonstration safely on the Internet and tell the user what happened (NFR-3).
-\textbf{Functionality.} \texttt{events.py} is a thread-safe fan-out: the proactive loop publishes an event (an approval request, an automatic action, an energy deferral) and each open \texttt{/api/events} stream receives it. \texttt{auth.py} gates the control routes behind \texttt{DEMO\_PASSWORD} with a signed cookie. \texttt{preference.py} can record that the user approved the same risk/action pair three times in a row; it is off by default, a single decline resets it, it never changes a tier in \texttt{policy.py}, and every learned execution is audited.
+These modules run the demonstration safely on the Internet and tell the user what happened (NFR-3).
+\texttt{events.py} is a thread-safe fan-out: the proactive loop publishes an event (an approval request, an automatic action, an energy deferral) and each open \texttt{/api/events} stream receives it. \texttt{auth.py} gates the control routes behind \texttt{DEMO\_PASSWORD} with a signed cookie. \texttt{preference.py} can record that the user approved the same risk/action pair three times in a row; it is off by default, a single decline resets it, it never changes a tier in \texttt{policy.py}, and every learned execution is audited.
 
 % ======================================================================
 \section{Use Cases}
@@ -850,18 +858,19 @@ These paths are exercised by unit tests in \texttt{tests/test\_fr456.py}.
 \end{figure}
 
 \subsection{Use Case 8: Power Load at the Peak Rate}
-\textbf{Satisfies:} FR-2 (PLI), FR-3 (Level~1 and energy pre-authorisation), FR-8, FR-4.
+\textbf{Satisfies:} FR-2 (PLI), FR-3 (Level~1; energy actions pre-authorised by Extreme saving), FR-8, FR-4. The steps below assume Extreme saving is on. In Strict Mode the wash pause and the AC change are first shown as Yes/No questions (Fig.~\ref{fig:uc8}, left).
 \begin{enumerate}
     \item Choose \emph{Demo situations} $\rightarrow$ \emph{Peak rate}: evening peak band, two air conditioners set to 22~$^\circ$C and a wash running --- about 2.4~kW against a 2.5~kW peak budget (PLI~57).
     \item PLI exceeds 50. The house raises the coldest AC by 2~$^\circ$C (Level~1); the energy gate allows it (within budget).
-    \item Because the household set a monthly budget, the power-load risk is pre-authorised: the house also pauses the wash \emph{without asking} --- the gate allows it, since pausing starts nothing --- and Home lists it under \emph{Just now}: ``Wash paused --- restart it after the peak'' and ``AC raised 2$^\circ$ to save power'', both ``Did it on its own'' (Fig.~\ref{fig:uc8}). The load drops to about 1.8~kW and PLI to about 43 (\emph{Keeping an eye on it}). Above \emph{Just now}, the energy advisor's \emph{Saving ideas} card (``picked by the rules'' when the model is off) offers the remaining AC steps, e.g.\ ``Set Bedroom AC from 22$^\circ$ to 26$^\circ$ --- saves about 0.16~kW, \textwon 35 an hour'', each with Yes~/~No; nothing changes until the user says yes, and with Extreme saving on the house does them itself. In the Phase~2 specification this step was a question; with the budget turned off (\texttt{energy.preauthorised = false}) it is a question again.
+    \item Because Extreme saving is on, the power-load risk is pre-authorised: the house also pauses the wash \emph{without asking} --- the gate allows it, since pausing starts nothing --- and Home lists it under \emph{Just now}: ``Wash paused --- restart it after the peak'' and ``AC raised 2$^\circ$ to save power'', both ``Did it on its own'' (Fig.~\ref{fig:uc8}). The load drops to about 1.8~kW and PLI to about 43 (\emph{Keeping an eye on it}). Above \emph{Just now}, the energy advisor's \emph{Saving ideas} card (``picked by the rules'' when the model is off) offers the remaining AC steps, e.g.\ ``Set Bedroom AC from 22$^\circ$ to 26$^\circ$ --- saves about 0.16~kW, \textwon 35 an hour'', each with Yes~/~No; nothing changes until the user says yes, and with Extreme saving on the house does them itself. In Strict Mode this step is a question, as in the Phase~2 specification.
     \item The paused wash does not count as finished, so the mold index does not start. \texttt{GET /api/audit} shows, in order, the \texttt{energy.decision} (ALLOW), \texttt{action.intent} and \texttt{action.executed} rows of each action.
 \end{enumerate}
 
 \begin{figure}[!htbp]
 \centering
-\includegraphics[width=0.45\columnwidth]{../figures/v5-uc8-peak.png}
-\caption{Use Case 8: at the peak rate the house paused the wash and raised an AC setpoint on its own, inside the pre-authorised budget; the advisor offers further saving ideas that wait for a Yes.}
+\includegraphics[width=0.45\columnwidth]{../figures/v6-uc8-strict-ask.png}\hfill
+\includegraphics[width=0.45\columnwidth]{../figures/v6-uc8-extreme.png}
+\caption{Use Case 8. Left: in Strict Mode the house asks before raising the AC or pausing the wash. Right: in Extreme saving the house raised the bedroom AC from 22$^\circ$ to 26$^\circ$ by itself, and no question is shown.}
 \label{fig:uc8}
 \end{figure}
 
@@ -869,7 +878,7 @@ These paths are exercised by unit tests in \texttt{tests/test\_fr456.py}.
 \textbf{Satisfies:} FR-4, FR-7.
 \begin{enumerate}
     \item Open \emph{Menu} and choose a \emph{Country / region}: Korea, the United States on average or one of six states, the United Kingdom, Germany, France, Spain or Italy (Fig.~\ref{fig:uc9}). The choice is remembered on the device.
-    \item The savings report switches to that region's currency, price and emission factor (Table~\ref{tab:regions}). The same executed actions keep the same kWh, but the money and CO$_2$ follow the region: for the test week of Use Case~11, \textwon 277 in Korea and 0,41~\texteuro{} in Germany. Where the region has no common time-of-use plan, the card notes that moving a load saved no money (Fig.~\ref{fig:uc11de}).
+    \item The savings report switches to that region's currency, price and emission factor (Table~\ref{tab:regions}). The same executed actions keep the same kWh, but the money and CO$_2$ follow the region: for the test week of Use Case~11, \textwon 277 in Korea and 0,41~\texteuro{} in Germany. Where the region has no common time-of-use plan, the card notes that moving a load saved no money (Fig.~\ref{fig:uc11}).
     \item The default interface is in English. The earlier interface at \texttt{/soft/} also offers Korean, German, French, Spanish and Italian, with speech recognition and read-aloud in the same language; text generated by the server (chat replies, refusal reasons) is English.
 \end{enumerate}
 
@@ -885,7 +894,7 @@ These paths are exercised by unit tests in \texttt{tests/test\_fr456.py}.
 \begin{enumerate}
     \item Start the system with the model pointed at an unreachable address: \texttt{LLM\_BASE\_URL=http://127.0.0.1:9 python run.py --scenario oven}.
     \item The engine logs \texttt{proactive.decide\_fallback} and the rules choose the Level~1 actions. Questions, revalidation, the interlock and the audit trail behave exactly as above.
-    \item \texttt{python -m unittest discover -s tests} (498 tests) and \texttt{python -m eval.run} verify the same behaviour with no network access; the same suite runs on Windows and Linux with Python 3.10, 3.12 and 3.13 in GitHub Actions.
+    \item \texttt{python -m unittest discover -s tests} (592 tests) and \texttt{python -m eval.run} verify the same behaviour with no network access; the same suite runs on Windows and Linux with Python 3.10, 3.12 and 3.13 in GitHub Actions.
 \end{enumerate}
 
 \subsection{Use Case 11: What the House Saved}
@@ -893,7 +902,7 @@ These paths are exercised by unit tests in \texttt{tests/test\_fr456.py}.
 \begin{enumerate}
     \item Run Use Case~8, then choose \emph{Demo situations} $\rightarrow$ \emph{Wet washer} (Use Case~1).
     \item The \emph{Energy} tab shows the week's saving in one card; \emph{Activity} shows the detail.
-    \item \emph{What the house saved} shows kWh saved, money off the bill and CO$_2$ avoided for \emph{Today} or \emph{This week}, a bar per contributing action (green for energy saved, blue for energy moved off the peak), the mold episodes prevented, and the price and emission factor behind the estimate (Fig.~\ref{fig:uc11}). With the region set to Germany the same card is in euros and notes that, without a common time-of-use rate, moving the wash out of the peak saved no money (Fig.~\ref{fig:uc11de}).
+    \item \emph{What the house saved} shows kWh saved, money off the bill and CO$_2$ avoided for \emph{Today} or \emph{This week}, a bar per contributing action (green for energy saved, blue for energy moved off the peak), the mold episodes prevented, and the price and emission factor behind the estimate (Fig.~\ref{fig:uc11}). With the region set to Germany the same card is in euros and notes that, without a common time-of-use rate, moving the wash out of the peak saved no money (Fig.~\ref{fig:uc11}).
     \item Every figure can be traced to an \texttt{action.executed} row in the timeline below it; an action that was declined or never ran contributes nothing.
 \end{enumerate}
 
@@ -901,10 +910,8 @@ These paths are exercised by unit tests in \texttt{tests/test\_fr456.py}.
 \centering
 \includegraphics[width=0.45\columnwidth]{../figures/v5-uc11-savings.png}\hfill
 \includegraphics[width=0.45\columnwidth]{../figures/v5-uc11-savings-de.png}
-\caption{Use Case 11 (left): the savings estimate on top of the Activity tab, computed only from executed actions.}
+\caption{Use Case 11. Left: the savings estimate on top of the Activity tab, computed only from executed actions. Right: euros, the German emission factor, and a note that moving a load earns nothing without a time-of-use rate.}
 \label{fig:uc11}
-\caption{Use Case 11 for a household in Germany (right): euros, the German emission factor, and a note that moving a load earns nothing without a time-of-use rate.}
-\label{fig:uc11de}
 \end{figure}
 
 
@@ -912,7 +919,7 @@ These paths are exercised by unit tests in \texttt{tests/test\_fr456.py}.
 \textbf{Satisfies:} FR-8 (DELAY), FR-6.
 \begin{enumerate}
     \item In the evening peak band (16--22~h in the Korea preset), tap the dryer's power button in \emph{Devices}, or say ``turn on the dryer''.
-    \item The gate returns DELAY: the dryer is not running yet and is a movable load. The agent does not start it, creates a one-time job for the start of the off-peak band and replies ``I did not start Balcony Dryer now --- peak band; moved to off-peak at 22:00. Booked for 22:00.''
+    \item The gate returns DELAY: the dryer is not running yet and is a movable load. In Strict Mode the house first asks ``Electricity is expensive right now. Shall I run Balcony Dryer at 22:00 instead?''; No starts it now. After a Yes, or with Extreme saving on, the agent does not start it, creates a one-time job for the start of the off-peak band and replies ``I did not start Balcony Dryer now --- peak band; moved to off-peak at 22:00. Booked for 22:00.''
     \item The card now reads ``22:00 scheduled'' and the job appears under \emph{Booked} in the \emph{Energy} tab. At 22:00 the scheduler calls the gate again --- the budget might have been spent in the meantime --- and only then starts the dryer through the Audit Gate; a message in the conversation reports whether it ran.
 \end{enumerate}
 
@@ -921,7 +928,7 @@ These paths are exercised by unit tests in \texttt{tests/test\_fr456.py}.
 \begin{enumerate}
     \item In the \emph{Energy} tab type a monthly budget below what the house has already used this month (here 0.01~kWh) and press \emph{Set budget}, or \texttt{POST /api/budget \{"budget\_kwh": 0.01\}}; the Strict Mode setting is kept. The bar of \emph{Electricity this month} turns red and \emph{Budget left} reads 0~kWh (Fig.~\ref{fig:uc13}); the cards below it show the max power limit, Extreme saving, the AI energy advisor, the booked starts and the week's savings.
     \item Ask ``turn on the dehumidifier''. The reply is ``I did not start Balcony Dehumidifier: estimated 0.30~kWh exceeds 0.00~kWh remaining this month. Set a higher budget or use the manual override.'' Nothing is sent to the device.
-    \item \emph{Recent decisions} lists the verdict, the device, the time, the source and the reason (Fig.~\ref{fig:uc13ledger}): the BLOCK above, the earlier ALLOW verdicts, the engine's DECIDED risk decision (``Mold risk 82/100 on the washer drum'') and the advisor's ADVICE. A model decision would show \texttt{llm} and keep its prompt, input and output.
+    \item \emph{Recent decisions} lists the verdict, the device, the time, the source and the reason (Fig.~\ref{fig:uc13}): the BLOCK above, the earlier ALLOW verdicts, the engine's DECIDED risk decision (``Mold risk 82/100 on the washer drum'') and the advisor's ADVICE. A model decision would show \texttt{llm} and keep its prompt, input and output.
     \item The raw API obeys the same gate: \texttt{POST /api/control} for the dryer returns \texttt{403} with the same reason, unless the request carries \texttt{"override": true}, which is recorded as a manual override.
 \end{enumerate}
 
@@ -929,18 +936,16 @@ These paths are exercised by unit tests in \texttt{tests/test\_fr456.py}.
 \centering
 \includegraphics[width=0.45\columnwidth]{../figures/v5-uc13-energy.png}\hfill
 \includegraphics[width=0.45\columnwidth]{../figures/v5-uc13-ledger.png}
-\caption{Use Case 13 (left): the Energy tab with the month's use above a deliberately tiny budget; the max power limit and Extreme saving have their own cards below.}
+\caption{Use Case 13. Left: the Energy tab with the month's use above a deliberately tiny budget; the max power limit and Extreme saving have their own cards below. Right: the decision ledger at the bottom of the Energy tab. Each entry (BLOCK, DELAY, ALLOW, DECIDED, ADVICE) keeps its device, time, source and reason.}
 \label{fig:uc13}
-\caption{Use Case 13 (right): the decision ledger at the bottom of the Energy tab. Each entry (BLOCK, DELAY, ALLOW, DECIDED, ADVICE) keeps its device, time, source and reason.}
-\label{fig:uc13ledger}
 \end{figure}
 
 \subsection{Use Case 14: ``Not Now'' --- the Maximum Load Limit}
-\textbf{Satisfies:} FR-8 (kW limit, DELAY, due-job re-check), FR-3 (load planner).
+\textbf{Satisfies:} FR-8 (kW limit, DELAY, due-job re-check), FR-3 (load planner). In Strict Mode each booking and each make-room plan is first shown as a question (Fig.~\ref{fig:runlater}). The other screenshots show the result after Yes or with Extreme saving on.
 \begin{enumerate}
     \item In the \emph{Energy} tab enter a limit in \emph{Max power limit} and press \emph{Set limit}, or \texttt{POST /api/budget \{"max\_kw": 4.0\}}. The limit is written to \texttt{audit\_log} as a configuration change.
     \item With dinner in the oven the house draws 3.3~kW (oven, range hood, kitchen AC and refrigerator), and none of these may give way: cooking and the refrigerator are protected. Tap the dryer's power button (or say ``turn on the dryer''). The dryer's 1.4~kW would take the house to 4.7~kW, so the house answers ``Not now. The house is drawing 3.3~kW and Balcony Dryer would take it to 4.7~kW, over your 4~kW limit. Booked for 02:30; it will start by itself then if it fits.'' and the card reads ``02:30 scheduled'' (Fig.~\ref{fig:uc14}). Inside the peak band the booking is the start of the off-peak band; outside it, the next half hour at least 30 minutes ahead.
-    \item If running loads \emph{can} give way, the load planner makes room instead of booking (Table~\ref{tab:plans}). With a 3~kW limit and the house at 2.6~kW (two air conditioners, a wash and the styler), the same tap gives ``To stay under your 3~kW limit I raised Living Room AC from 26$^\circ$ to 28$^\circ$, raised Bedroom AC from 27$^\circ$ to 28$^\circ$, switched off Balcony Dehumidifier and paused Bedroom Styler (house at 2.56~kW). Done --- Balcony Dryer is on.'' (Fig.~\ref{fig:uc14room}). Each step is reversible and goes through the Audit Gate.
+    \item If running loads \emph{can} give way, the load planner makes room instead of booking (Table~\ref{tab:plans}). With a 3~kW limit and the house at 2.6~kW (two air conditioners, a wash and the styler), the same tap gives ``To stay under your 3~kW limit I raised Living Room AC from 26$^\circ$ to 28$^\circ$, raised Bedroom AC from 27$^\circ$ to 28$^\circ$, switched off Balcony Dehumidifier and paused Bedroom Styler (house at 2.56~kW). Done --- Balcony Dryer is on.'' (Fig.~\ref{fig:uc14}). Each step is reversible and goes through the Audit Gate.
     \item When a booked job comes due the gate runs again with the load at that moment. If the house is still too busy the job moves another 30 minutes and the user is told (``still does not fit \ldots\ Trying again at \ldots''); after six hours it reports that the dryer did not start. A booking is never permission to exceed the limit later.
     \item A load that cannot wait (e.g.\ the dehumidifier) is refused over the limit with ``switch something off first or raise the limit''; cooling, the refrigerator and air cleaning are never limited.
 \end{enumerate}
@@ -949,18 +954,23 @@ These paths are exercised by unit tests in \texttt{tests/test\_fr456.py}.
 \centering
 \includegraphics[width=0.45\columnwidth]{../figures/v5-uc14-notnow.png}\hfill
 \includegraphics[width=0.45\columnwidth]{../figures/v5-uc14-makeroom.png}
-\caption{Use Case 14 (left): nothing running can give way, so the dryer that would push the house over the 4~kW limit is booked instead of started. A kitchen question about the hot oven waits in its panel below.}
+\caption{Use Case 14. Left: nothing running can give way, so the dryer that would push the house over the 4~kW limit is booked instead of started. A kitchen question about the hot oven waits in its panel below. Right: with loads that can give way: the load planner eases two air conditioners, switches off the dehumidifier and pauses the styler, then starts the dryer under the 3~kW limit.}
 \label{fig:uc14}
-\caption{Use Case 14 (right), with loads that can give way: the load planner eases two air conditioners, switches off the dehumidifier and pauses the styler, then starts the dryer under the 3~kW limit.}
-\label{fig:uc14room}
+\end{figure}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.6\columnwidth]{../figures/v6-uc12-run-later.png}
+\caption{Strict Mode (Use Cases 12 and 14). Starting the dryer would exceed the 3~kW limit, so the house asks first. Yes books it for 02:30 and No starts it now. The saving ideas below also wait for the user's answer.}
+\label{fig:runlater}
 \end{figure}
 
 \subsection{Use Case 15: One Simulated Week, Before and After}
 \textbf{Satisfies:} FR-8, NFR-2.
 \begin{enumerate}
-    \item Run \texttt{python -m eval.week}. One model household --- fridge, standby and evening lights; cooking four evenings a week; an air conditioner every evening; a wash, a dryer load and a dishwasher load asked for most evenings --- is replayed minute by minute for seven days (plus a quiet eighth day so that late bookings can finish), four times: without FSD, with peak shifting only, with peak shifting and a 3~kW limit, and with Extreme saving on top. Every FSD start goes through the real \texttt{can\_start()}; nothing in the evaluation is a second copy of the rules.
+    \item Run \texttt{python -m eval.week}. One model household --- fridge, standby and evening lights; cooking four evenings a week; an air conditioner every evening; a wash, a dryer load and a dishwasher load asked for most evenings --- is replayed minute by minute for seven days (plus a quiet eighth day so that late bookings can finish), four times: without FSD, Strict Mode with half of the questions answered yes, Strict Mode with every question answered yes, and Extreme saving. The acceptance rate is an assumption, and \texttt{week.md} lists the results from 0 to 100\%. Every FSD start goes through the real \texttt{can\_start()}; nothing in the evaluation is a second copy of the rules.
     \item The script writes \texttt{docs/eval/week.md}, \texttt{week.json} and the load curves of Fig.~\ref{fig:uc15}; Table~\ref{tab:week} gives the totals.
-    \item \emph{Result.} Peak shifting alone moves every chore to 22:00 and creates a new peak there --- more minutes over 3~kW than doing nothing (570 vs.\ 490). The limit staggers the chores instead: every minute still over 3~kW (210) is caused by cooking and cooling, which the gate may not move. Peak-band energy falls by 30\% and the time-of-use cost by 8\%, all 19 chores still run, and they wait 142 minutes on average. Total kWh and CO$_2$ do not change: moving a load in time saves money and peak demand, not energy, and the report says so. Extreme saving does use less: 124.7 instead of 128.2~kWh ($-3\%$), and the cost falls 11\% against no FSD. In this household that comes from cooling at 26~$^\circ$C instead of the 24~$^\circ$C it asks for (40~W per $^\circ$C, the load planner's figure); its chores are asked for inside the peak and are shifted anyway, and its daily share is not exercised because the model's budget is large.
+    \item \emph{Result.} Without FSD-Home the house was above 3~kW for 490 minutes. In Strict Mode this fell to 277 minutes with half of the suggestions accepted and to 210 minutes with all accepted. Because the chores are booked one after another after the peak, they do not create a new peak. In Extreme saving the time fell to 10 minutes, because the air conditioner is paused during cooking. The remaining 10 minutes are times when the oven and cooktop run together, and FSD-Home does not control them. Peak-band energy fell by 37\% and cost by 11\%. All 19 chores were completed with an average wait of 142 minutes. Shifting a load lowers cost and peak demand but not total energy. Extreme saving used 124.7 instead of 128.2~kWh ($-3\%$), mainly because cooling was set to 26~$^\circ$C. These runs used the rule-based defaults, not a live model.
 \end{enumerate}
 
 \begin{table}[!t]
@@ -971,29 +981,27 @@ These paths are exercised by unit tests in \texttt{tests/test\_fr456.py}.
 \setlength{\tabcolsep}{3pt}
 \begin{tabular}{@{}L{2.35cm}rrrr@{}}
 \toprule
- & \textbf{No FSD} & \textbf{Peak shift} & \textbf{+3~kW} & \textbf{Extreme} \\
+  & \textbf{No FSD} & \textbf{Strict 50\%} & \textbf{Strict 100\%} & \textbf{Extreme} \\
 \midrule
-Minutes over 3~kW & 490 & 570 & 210 & 210 \\
-\quad of which cooking/cooling alone & 210 & 210 & 210 & 210 \\
-kWh in the 16--22~h band & 75.0 & 52.4 & 52.4 & 50.0 \\
-Time-of-use cost (KRW) & 23,916 & 22,068 & 22,068 & 21,394 \\
+Minutes over 3~kW & 490 & 277 & 210 & 10 \\
+Peak-band kWh change & -- & $-16\%$ & $-33\%$ & $-37\%$ \\
+Time-of-use cost change & -- & $-5\%$ & $-10\%$ & $-11\%$ \\
 Energy (kWh) & 128.2 & 128.2 & 128.2 & 124.7 \\
-CO$_2$ (kg) & 53.5 & 53.5 & 53.5 & 52.1 \\
 Chores done & 19 & 19 & 19 & 19 \\
-Average wait (min) & 0 & 104 & 142 & 142 \\
+Average wait (min) & 0 & 59 & 142 & 142 \\
 \bottomrule
 \end{tabular}
 \end{table}
 
 \begin{figure}[!t]
 \centering
-\includegraphics[width=\columnwidth]{../figures/v5-eval-week.png}
-\caption{Use Case 15: whole-house load on the same day in the four runs. Peak shifting alone (second) piles the chores up at 22:00; the 3~kW limit (third) staggers them; Extreme saving (bottom) also runs the cooling warmer. The spike near 19:00 is cooking and cooling, which FSD may not move.}
+\includegraphics[width=\columnwidth]{../figures/v6-eval-week.png}
+\caption{Use Case 15: whole-house load on the same day in the four runs. In the second and third panels every Strict question is answered with Yes, and the chores run one after another after the peak. In Extreme saving the air conditioner is paused during cooking, so the spike near 19:00 is from cooking only.}
 \label{fig:uc15}
 \end{figure}
 
 \subsection{Use Case 16: A Dryer Started by Hand Over the Limit}
-\textbf{Satisfies:} FR-8 (load planner, starts made at the appliance), FR-6.
+\textbf{Satisfies:} FR-8 (load planner, starts made at the appliance), FR-6. The steps below assume Extreme saving is on. In Strict Mode the house asks ``Shall I stop it and run it at \ldots\ instead?'', and No leaves the dryer on. Cooking appliances turned on by hand are not switched off.
 \begin{enumerate}
     \item With a 3~kW limit set, choose \emph{Demo situations} $\rightarrow$ \emph{Peak rate}; after the house raises the AC and pauses the wash it draws about 1.8~kW.
     \item On the simulator, press the dryer's own power button: \texttt{POST /api/demo/press} with body \texttt{\{"device\_id":"dryer","on":true\}}. This reaches the simulator directly and passes neither the app nor the gate, exactly as a physical button press would.
@@ -1007,7 +1015,7 @@ Average wait (min) & 0 & 104 & 142 & 142 \\
 \begin{enumerate}
     \item In the \emph{Energy} tab set the max kW limit to 3 and turn on \emph{Extreme saving}. The card lists the four rules, the peak limit (2.1~kW, 70\% of 3~kW), today's share of the budget and what is never touched; Home adds ``Extreme saving'' to the energy line, and \emph{Activity} records ``Extreme saving turned on''.
     \item Choose \emph{Demo situations} $\rightarrow$ \emph{Peak rate}. As in Use Case~8 the house raises the AC and pauses the wash; Extreme saving then eases both running air conditioners to 26~$^\circ$C, each listed under \emph{Just now} as ``AC eased to 26$^\circ$ for the peak (Extreme saving) --- did it on its own''. The house draws about 1.5~kW instead of 1.8~kW.
-    \item Tap the dryer's power button. 1.5 + 1.4 = 2.9~kW is under 3~kW but over the peak limit, so the house answers ``Not now. The house is drawing 1.5~kW and Balcony Dryer would take it to 2.9~kW, over your 2.1~kW peak limit (Extreme saving). Booked for 00:30; it will start by itself then if it fits'' (Fig.~\ref{fig:uc17peak}).
+    \item Tap the dryer's power button. 1.5 + 1.4 = 2.9~kW is under 3~kW but over the peak limit, so the house answers ``Not now. The house is drawing 1.5~kW and Balcony Dryer would take it to 2.9~kW, over your 2.1~kW peak limit (Extreme saving). Booked for 00:30; it will start by itself then if it fits'' (Fig.~\ref{fig:uc17}).
     \item Outside the peak, once today's share is used --- the card reads ``Today 2.8 of 3.4~kWh'' (Fig.~\ref{fig:uc17}) --- tap the dryer again. The house answers ``I did not start Balcony Dryer now --- Extreme saving: today's share of the budget is 3.4~kWh and 2.8~kWh is used; booked for tomorrow 00:00'' (Fig.~\ref{fig:uc17daily}). The monthly budget itself is far from spent.
     \item Each rule, its off state, the heat-stress and heating exemptions and the daily accrual are tested in \texttt{tests/test\_extreme.py}.
 \end{enumerate}
@@ -1016,10 +1024,8 @@ Average wait (min) & 0 & 104 & 142 & 142 \\
 \centering
 \includegraphics[width=0.45\columnwidth]{../figures/v5-uc17-extreme.png}\hfill
 \includegraphics[width=0.45\columnwidth]{../figures/v5-uc17-peaklimit.png}
-\caption{Use Case 17 (left): the Extreme saving card in the Energy tab lists its four rules, today's share of the budget and what is never touched.}
+\caption{Use Case 17. Left: the Extreme saving card in the Energy tab lists its four rules, today's share of the budget and what is never touched. Right: at the peak, the dryer would take the house to 2.9~kW, over the 2.1~kW peak limit (70\% of 3~kW), so it is booked instead of started.}
 \label{fig:uc17}
-\caption{Use Case 17 (right): at the peak, the dryer would take the house to 2.9~kW, over the 2.1~kW peak limit (70\% of 3~kW), so it is booked instead of started.}
-\label{fig:uc17peak}
 \end{figure}
 
 \begin{figure}[!htbp]
@@ -1034,7 +1040,7 @@ Average wait (min) & 0 & 104 & 142 & 142 \\
 \begin{enumerate}
     \item Strict Mode, max kW limit 3. Choose \emph{Demo situations} $\rightarrow$ \emph{Peak rate}. Within a tick the advisor lists the safe savings and picks; Home shows a \emph{Saving ideas} card, e.g.\ ``Set Bedroom AC from 22$^\circ$ to 26$^\circ$ --- saves about 0.16~kW, \textwon 35 an hour'' with \emph{No} and \emph{Yes}, and ``Nothing changes until you say yes'' (Fig.~\ref{fig:uc18ask}). \emph{Energy} $\rightarrow$ \emph{Find saving ideas now} asks again at once.
     \item Press \emph{Yes}. The device is re-checked, the change runs through the Audit Gate, and \emph{Activity} shows ``A saving was suggested'' followed by ``Cooling set to 26$^\circ$ (saving idea) --- you said yes to a saving idea''. \emph{No} leaves the device as it is and the idea is not offered again for an hour.
-    \item Turn on Extreme saving, load \emph{Peak rate} and switch the dehumidifier on. On the next look the house switches it off itself --- no mold risk is active --- and reports ``Dehumidifier off, no mold risk (saving idea) --- did it on its own''; nothing waits for an answer. With the model configured the entry reads ``The AI's idea'' (Fig.~\ref{fig:uc18act}); without it, the fixed order picks and the source is \texttt{rules}.
+    \item Turn on Extreme saving, load \emph{Peak rate} and switch the dehumidifier on. On the next look the house switches it off itself --- no mold risk is active --- and reports ``Dehumidifier off, no mold risk (saving idea) --- did it on its own''; nothing waits for an answer. With the model configured the entry reads ``The AI's idea'' (Fig.~\ref{fig:uc18ask}); without it, the fixed order picks and the source is \texttt{rules}.
     \item The options, the exclusions, both modes, the stale answer and the model's choices are tested in \texttt{tests/test\_advisor.py}.
 \end{enumerate}
 
@@ -1042,10 +1048,8 @@ Average wait (min) & 0 & 104 & 142 & 142 \\
 \centering
 \includegraphics[width=0.45\columnwidth]{../figures/v5-uc18-ask.png}\hfill
 \includegraphics[width=0.45\columnwidth]{../figures/v5-uc18-act.png}
-\caption{Use Case 18 (left), Strict Mode: the AI's saving idea waits for \emph{Yes}; nothing changes before it.}
+\caption{Use Case 18. Left: in Strict Mode the AI's saving idea waits for \emph{Yes}; nothing changes before it. Right: in Extreme saving the house carried out the AI's idea itself and reports it under \emph{Just now}, next to the Extreme saving peak actions.}
 \label{fig:uc18ask}
-\caption{Use Case 18 (right), Extreme saving: the house carried out the AI's idea itself and reports it under \emph{Just now}, next to the Extreme saving peak actions.}
-\label{fig:uc18act}
 \end{figure}
 
 \FloatBarrier % no use-case screenshot drifts past this section
