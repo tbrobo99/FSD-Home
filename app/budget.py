@@ -45,6 +45,16 @@ NOMINAL_HOURS = {
     "air_purifier": 1.0, "range_hood": 0.25, "styler": 1.0,
 }
 
+# Booked chores run one after another, this far apart (see free_slot). It is the
+# nominal run time of every movable appliance above.
+CHORE_SLOT_MINUTES = 60
+# How long each kind of appliance can wait. Cooking cannot wait at all and is
+# never moved. A wash can, but only to an hour when someone can take the wet
+# laundry out: it must end between these hours. Dry clothes, dishes and the
+# Styler may sit until morning.
+TAKE_OUT_HOURS = (7, 23)
+BOOKED_REASON = "energy budget DELAY"      # the rule reason every such job carries
+
 # Max kW cap (instantaneous draw, not kWh). The cap moves chores; it never
 # touches cooling, food or air, and it never blocks the proactive engine's
 # own risk responses. Off until the user sets a limit.
@@ -269,7 +279,8 @@ def set_max_kw(kw: float | None, now: datetime | None = None) -> float | None:
 
 def set_budget(kwh: float, strict_mode: bool | None = None,
                now: datetime | None = None) -> dict:
-    """User pre-authorisation: setting the budget is the authorisation act."""
+    """Set the monthly budget. The house acts on energy without asking only
+    in Extreme saving (`later.asks`); a budget alone authorises nothing."""
     now = now or datetime.now()
     _ensure_period(now, {"energy": {"budget_kwh": kwh,
                                     "strict_mode": strict_mode if strict_mode is not None else True}})
@@ -337,10 +348,75 @@ def _offpeak_time(now: datetime, region: dict) -> datetime:
         end = int(str(hours).split("-")[1])
     except (IndexError, ValueError):
         end = 22
-    candidate = now.replace(hour=end, minute=0, second=0, microsecond=0)
+    # Added as hours, so a peak that ends at 24 is midnight and not an error.
+    candidate = now.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(hours=end)
     if candidate <= now:
         candidate += timedelta(days=1)
     return candidate
+
+
+def _slot_minutes(dtype: str, against: str) -> int:
+    """How long a booked `dtype` keeps the queue before `against` may start.
+
+    A wash keeps the hour after it too: the dryer is asked for the moment it
+    ends, and wet laundry should not wait behind another chore."""
+    return CHORE_SLOT_MINUTES * (2 if dtype == "washer" and against != "dryer" else 1)
+
+
+def booked_chores(device_id: str, type_of) -> list[tuple[datetime, str, dict]]:
+    """(start, type, job) of every other chore waiting for its time, soonest first."""
+    out = []
+    for job in db.list_jobs(only_enabled=True):
+        if (job["device_id"] == device_id
+                or (job.get("rule") or {}).get("reason") != BOOKED_REASON):
+            continue
+        try:
+            out.append((datetime.fromisoformat(job["next_run_at"]), type_of(job["device_id"]), job))
+        except (TypeError, ValueError):
+            continue
+    return sorted(out, key=lambda x: x[0])
+
+
+def start_ok(t: datetime, dtype: str) -> bool:
+    """May a booked `dtype` start at `t`, seen from the people at home?"""
+    if dtype != "washer":
+        return True
+    end = t + timedelta(minutes=CHORE_SLOT_MINUTES)
+    return TAKE_OUT_HOURS[0] * 60 <= end.hour * 60 + end.minute <= TAKE_OUT_HOURS[1] * 60
+
+
+def slot_fits(t: datetime, dtype: str, taken: list[tuple[datetime, str]]) -> bool:
+    """Would a `dtype` started at `t` overlap none of the `taken` starts?"""
+    return not any(start < t + timedelta(minutes=_slot_minutes(dtype, other))
+                   and t < start + timedelta(minutes=_slot_minutes(other, dtype))
+                   for start, other in taken)
+
+
+def free_slot(base: datetime, region: dict, device_id: str, type_of,
+              also_taken: list[tuple[datetime, str]] | None = None) -> datetime:
+    """First start at or after `base` that overlaps no other booked chore.
+
+    Booking every chore for the moment the peak ends only moves the peak, so
+    booked chores run one after another, in the order they were booked. The
+    device's own booking is ignored: asking twice keeps the same slot. This
+    only spreads the starts; the gate still re-checks each one when it is due.
+    `type_of(device_id)` is the appliance type; `also_taken` holds (start, type).
+    """
+    mine = type_of(device_id)
+    taken = list(also_taken or []) + [(s, t) for s, t, _ in booked_chores(device_id, type_of)]
+    t = base
+    while t < base + timedelta(days=1) and not _in_peak(t, region):
+        clash = [start + timedelta(minutes=_slot_minutes(other, mine))
+                 for start, other in taken if not slot_fits(t, mine, [(start, other)])]
+        if clash:
+            t = max(clash)
+        elif not start_ok(t, mine):
+            t += timedelta(minutes=30)
+        else:
+            return t
+    # Nothing is free before the next peak: start at `base` after all and let
+    # the kW limit sort it out when the booking comes due.
+    return base
 
 
 def can_start(adapter, device_id: str, actions: list[dict], *,
@@ -359,6 +435,9 @@ def can_start(adapter, device_id: str, actions: list[dict], *,
     est = estimate_kwh(dev, actions or [])
     R = regions.get(region)
     band = "peak" if _in_peak(now, R) else "offpeak"
+
+    def type_of(i: str) -> str:
+        return (adapter.get_device(i) or {}).get("type", "")
 
     base = {
         "device_id": device_id,
@@ -414,7 +493,8 @@ def can_start(adapter, device_id: str, actions: list[dict], *,
     if ext and movable_start and est > 0:
         p = pacing(now, cfg)
         if p["today_used_kwh"] + est > p["today_allowance_kwh"]:
-            when = (now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+            when = free_slot((now + timedelta(days=1)).replace(
+                hour=0, minute=0, second=0, microsecond=0), R, device_id, type_of)
             return {**base, "decision": DELAY, "label": "DELAY",
                     "reason": (f"Extreme saving: today's share of the budget is "
                                f"{p['today_allowance_kwh']:.1f} kWh and {p['today_used_kwh']:.1f} kWh "
@@ -445,7 +525,7 @@ def can_start(adapter, device_id: str, actions: list[dict], *,
     # DELAY only for a not-yet-running, movable load during the peak band.
     if (band == "peak" and dev.get("type") in DELAYABLE and starts
             and not _is_running(dev)):
-        when = _offpeak_time(now, R)
+        when = free_slot(_offpeak_time(now, R), R, device_id, type_of)
         return {**base, "decision": DELAY,
                 "reason": f"peak band; moved to off-peak at {when.strftime('%H:%M')}",
                 "scheduled_at": when.isoformat(timespec="minutes")}
@@ -461,7 +541,7 @@ def can_start(adapter, device_id: str, actions: list[dict], *,
             peak_start = now.replace(hour=a, minute=0, second=0, microsecond=0)
             run_end = now + timedelta(hours=NOMINAL_HOURS.get(dev.get("type", ""), 1.0))
             if now < peak_start < run_end:
-                when = _offpeak_time(now, R)
+                when = free_slot(_offpeak_time(now, R), R, device_id, type_of)
                 return {**base, "decision": DELAY, "label": "DELAY",
                         "reason": (f"Extreme saving: it would still be running when the peak "
                                    f"starts at {peak_start:%H:%M}; booked for {when:%H:%M}"),
@@ -520,7 +600,8 @@ def _plan_over_cap(adapter, dev, add, load, cap, band, now, region, channel, cfg
     plans = loadplan.build_plans(dev=dev, add_w=add, load_w=load, cap_kw=cap,
                                  devices=devices, firing=_house["firing"],
                                  user_home=_house["user_home"], band=band, now=now,
-                                 region=region, channel=channel)
+                                 region=region, channel=channel,
+                                 type_of=lambda i: (adapter.get_device(i) or {}).get("type", ""))
     facts = loadplan.facts_text(dev=dev, add_w=add, load_w=load, cap_kw=cap, band=band,
                                 user_home=_house["user_home"], firing=_house["firing"],
                                 who={"engine": "the house itself", "scheduler": "a booked job",
@@ -597,6 +678,16 @@ def gate(adapter, device_id: str, actions: list[dict], *,
             eco = None
     v = can_start(adapter, device_id, actions, now=now, cfg=cfg, region=region,
                   channel=channel)
+    _ai_slot(adapter, device_id, v, now, cfg, region, channel)
+    if v["decision"] == ALLOW and v.get("pre_steps"):
+        from . import later
+        if later.asks(cfg, now):
+            # Outside Extreme saving nothing else is switched off unasked: the
+            # start goes ahead and making room for it becomes a question.
+            q = later.ask_room(v["device"], v.pop("pre_steps"), v.get("load_kw", 0.0)
+                               + v.get("power_kw", 0.0), v.get("max_kw") or max_kw(cfg) or 0.0,
+                               now=now)
+            v.update(label="ASK", asked=q["id"], note=q["question"], reason=q["question"])
     if eco:
         v["note"] = (eco + " " + v["note"]) if v.get("note") else eco
         v["reason"] = f"{v['reason']}; {eco}"
@@ -618,6 +709,44 @@ def gate(adapter, device_id: str, actions: list[dict], *,
     if v["decision"] == ALLOW and v.get("limit") == "max_kw":
         adjust_load(v.get("power_kw", 0.0) * 1000.0)
     return v
+
+
+def _ai_slot(adapter, device_id, v, now, cfg, region, channel) -> None:
+    """Extreme saving: let the model choose the time of a delayed chore.
+
+    Only for a delay that will be booked now, and only the time changes: the
+    decision to wait is already made. Any failure keeps the rules' slot."""
+    from . import llm, slotplan
+    try:
+        if (v["decision"] != DELAY or not v.get("scheduled_at")
+                or channel not in ("chat", "engine", "tool")
+                or (v.get("limit") == "max_kw" and v.get("band") != "peak")   # a 30-min retry
+                or not (cfg and llm.available(cfg)) or not extreme(cfg)
+                or any(j["device_id"] == device_id and
+                       (j.get("rule") or {}).get("reason") == BOOKED_REASON
+                       for j in db.list_jobs(only_enabled=True))):
+            return
+        R = regions.get(region)
+        old = datetime.fromisoformat(v["scheduled_at"])
+        base = _offpeak_time(now, R)
+        if v.get("extreme") == "pacing":
+            base = (now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+        pick = slotplan.decide(
+            cfg, base=base, now=now, region=R, device_id=device_id, name=v["device"],
+            type_of=lambda i: (adapter.get_device(i) or {}).get("type", ""),
+            by="the house" if channel == "engine" else "the household",
+            moves=channel != "tool")             # the tool loop books by itself
+    except Exception as exc:
+        db.log("slotplan.failed", f"{type(exc).__name__}: {exc}", "error")
+        return
+    if pick["source"] != SOURCE_LLM:
+        return
+    at = pick["at"]
+    v["reason"] = v["reason"].replace(f"{old:%H:%M}", f"{at:%H:%M}")
+    if pick["reason"]:
+        v["reason"] += f" ({pick['reason'].rstrip('.')})"
+    v.update(scheduled_at=at.isoformat(timespec="minutes"), slot_source=SOURCE_LLM,
+             move=pick["move"])
 
 
 def record_decision(decision: str, source: str, device_id: str, reason: str, *,

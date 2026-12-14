@@ -83,18 +83,26 @@ def _running(dev: dict) -> bool:
     return bool(st.get("power")) or st.get("state") == "washing"
 
 
-def next_slot(now: datetime, band: str, region: dict) -> datetime:
-    """Off-peak start in the peak band, otherwise at least 30 min later."""
+def next_slot(now: datetime, band: str, region: dict, device_id: str = "",
+              type_of=lambda i: "", also_taken=None) -> datetime:
+    """In the peak band, the first free slot after it (booked chores run one
+    after another); otherwise at least 30 min later."""
     from . import budget
     if band == "peak":
-        return budget._offpeak_time(now, region)
+        return budget.free_slot(budget._offpeak_time(now, region), region,
+                                device_id, type_of, also_taken)
     return budget._next_slot(now, budget.CAP_RETRY_MINUTES)
 
 
 def shed_options(devices: list[dict], *, exclude: str, firing: set[str],
-                 user_home: bool | None, when: datetime) -> list[dict]:
-    """Running loads that may be changed to make room, least comfort cost first."""
+                 user_home: bool | None, when: datetime, slot=None) -> list[dict]:
+    """Running loads that may be changed to make room, least comfort cost first.
+
+    Paused chores finish at `when`, or, with `slot(device_id, taken)`, each in
+    its own slot after the ones before it."""
     out = []
+    taken: list[tuple[datetime, str]] = []
+    devices = sorted(devices, key=lambda d: -_draw(d))    # the order they are paused in
     for d in devices:
         if d.get("id") == exclude or d.get("type") in PROTECTED_TYPES or not d.get("online", True):
             continue
@@ -122,6 +130,9 @@ def shed_options(devices: list[dict], *, exclude: str, firing: set[str],
                         "saves_w": _draw(d), "text": f"switch off {d['name']}",
                         "done": f"switched off {d['name']}"})
         elif t in ("styler", "washer", "dryer", "dish_washer"):
+            if slot:
+                when = slot(d["id"], taken)
+                taken.append((when, t))
             out.append({"device_id": d["id"], "name": d["name"], "cost": 3,
                         "actions": [{"action": "power", "value": False}],
                         "saves_w": _draw(d),
@@ -137,13 +148,17 @@ def shed_options(devices: list[dict], *, exclude: str, firing: set[str],
 def build_plans(*, dev: dict, add_w: float, load_w: float, cap_kw: float,
                 devices: list[dict], firing: set[str], user_home: bool | None,
                 band: str, now: datetime, region: dict, channel: str,
-                started_by_hand: bool = False) -> list[dict]:
+                started_by_hand: bool = False, type_of=None) -> list[dict]:
     """Every honest plan, each with its steps and the load after it (kW)."""
     from . import budget
     cap_w = cap_kw * 1000.0
-    later = next_slot(now, band, region)
-    sheds = shed_options(devices, exclude=dev["id"], firing=firing,
-                         user_home=user_home, when=later)
+    if type_of is None:
+        types = {d["id"]: d.get("type", "") for d in [*devices, dev]}
+        type_of = lambda i: types.get(i, "")  # noqa: E731
+    later = next_slot(now, band, region, dev["id"], type_of)
+    sheds = shed_options(devices, exclude=dev["id"], firing=firing, user_home=user_home,
+                         when=later,
+                         slot=lambda i, taken: next_slot(now, band, region, i, type_of, taken))
     total = load_w + (0.0 if started_by_hand else add_w)
     plans: list[dict] = []
 
@@ -177,7 +192,9 @@ def build_plans(*, dev: dict, add_w: float, load_w: float, cap_kw: float,
                       "book": later.isoformat(timespec="minutes"),
                       "text": f"switch {dev['name']} off and start it again at {later:%H:%M}"})
 
-    refusable = dev.get("type") not in NEVER_REFUSED and channel != "engine"
+    # Cooking someone started by hand is never switched off.
+    cooking = started_by_hand and dev.get("type") in ("oven", "cooktop")
+    refusable = dev.get("type") not in NEVER_REFUSED and channel != "engine" and not cooking
     if refusable and not movable:
         plans.append({"kind": STOP, "steps": [],
                       "after_kw": kw(load_w - add_w if started_by_hand else load_w),

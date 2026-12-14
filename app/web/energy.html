@@ -116,7 +116,7 @@ function render(b) {
   $('cost').textContent = b.symbol + b.estimated_cost;
   const w = (b.total_load_w || 0) / 1000;
   $('power').textContent = w.toFixed(2) + ' kW';
-  $('mode').textContent = b.preauthorised ? 'Autonomous inside budget' : 'Ask every time';
+  $('mode').textContent = b.preauthorised ? 'Extreme saving: acts by itself' : 'Strict: asks first';
   const pct = Math.min(100, b.used_pct || 0);
   $('barFill').style.width = pct + '%';
   $('bar').className = 'bar' + (b.used_pct > 100 ? ' over' : b.used_pct > 80 ? ' warn' : '');

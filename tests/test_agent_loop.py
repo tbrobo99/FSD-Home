@@ -478,7 +478,7 @@ class CascadeTests(LoopTestBase):
         # started. This test is about dropping the old thread, not about the
         # tariff band, so either a real start or a booked delay passes.
         started = self.state("washer")["power"]
-        deferred = "Booked for" in (result.get("reply") or "")
+        deferred = any(w in (result.get("reply") or "") for w in ("Booked for", "instead?"))
         self.assertTrue(started or deferred, result.get("reply"))
 
 

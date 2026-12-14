@@ -966,6 +966,7 @@ async function control(deviceId, actions) {
       method: "POST",
       body: JSON.stringify({ device_id: deviceId, actions }),
     });
+    if (data.delayed && data.reply) addMsg("system", data.reply);
     if (data.snapshot) {
       snapshot = data.snapshot;
       renderAll();
@@ -1023,7 +1024,7 @@ function renderEnergy(b) {
   $("#remaining").textContent = b.remaining_kwh + " kWh";
   $("#cost").textContent = b.symbol + b.estimated_cost;
   $("#power").textContent = ((b.total_load_w || 0) / 1000).toFixed(2) + " kW";
-  $("#mode").textContent = b.preauthorised ? "Autonomous inside budget" : "Ask every time";
+  $("#mode").textContent = b.preauthorised ? "Extreme saving: acts by itself" : "Strict: asks first";
   const pct = Math.min(100, b.used_pct || 0);
   $("#barFill").style.width = pct + "%";
   $("#bar").className = "bar" + (b.used_pct > 100 ? " over" : b.used_pct > 80 ? " warn" : "");

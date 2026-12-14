@@ -1,6 +1,8 @@
 """Simulated week, before and after: does Strict Mode actually help?
 
     python -m eval.week            # writes docs/eval/week.md, week.svg, week.json
+    python -m eval.week --ai       # only prints: Extreme saving with the configured
+                                   # model choosing each chore's time (app/slotplan.py)
 
 One household, seven days, one-minute steps, the same appliance draws the
 simulator uses (budget.power_w). Every controllable start in the FSD runs goes
@@ -12,19 +14,21 @@ Four runs of the *same* week:
 
   no_fsd      every appliance starts when the household asks for it
   peak_shift  Strict Mode as on main: chores asked for in the peak band wait
-              for off-peak (no kW cap)
+              for off-peak, one after another (no kW cap)
   max_kw      Strict Mode plus a 3.0 kW cap: chores that would push the house
               over the cap are booked later and re-checked
   extreme     the same plus Extreme saving: 70 % of the cap in the peak band,
               no chore left running into the peak, cooling at 26 °C instead of
-              the household's 24 °C (40 W per °C, the load planner's figure)
+              the household's 24 °C (40 W per °C, the load planner's figure),
+              and the AC paused while cooking would take the house over 3 kW;
+              the cooling it missed is run afterwards, so no saving is claimed
+              for it
 
 What is honest about it, and what is not:
 
 * It is a model household, not metered data. Draws are nameplate figures.
-* Cooking, lighting, the fridge and air conditioning are not controllable, so
-  they run identically in all three runs; a peak they cause alone is reported
-  as such.
+* Cooking, lighting and the fridge run identically in every run; cooling too,
+  except in Extreme saving. A peak they cause alone is reported as such.
 * Shifting a load in time does not change kWh or CO2 with a single national
   emission factor. Only the cost (time-of-use price) and the peak kW change.
   The report says so instead of claiming CO2 savings it did not make.
@@ -45,7 +49,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from app import budget, db, regions  # noqa: E402
+from app import budget, config, db, keeper, llm, regions, slotplan  # noqa: E402
 
 REGION = "KR"
 MAX_KW = 3.0
@@ -110,9 +114,23 @@ def household(rng: random.Random) -> list[Day]:
     return days
 
 
-def base_load_w(day: Day, minute: int, eco: bool = False) -> float:
-    """Loads nobody shifts: fridge, standby, lights, cooking, cooling.
-    With `eco` (Extreme saving) cooling runs at 26 °C instead of 24 °C."""
+def cooling_w(day: Day, minute: int, eco: bool) -> float:
+    """The air conditioner as the household asked for it. With `eco` (Extreme
+    saving) it runs at 26 °C instead of 24 °C."""
+    w = 0.0
+    for s, dur in day.ac:
+        if s <= minute < s + dur:
+            w += full_cooling_w(eco)
+    return w
+
+
+def full_cooling_w(eco: bool) -> float:
+    return (budget.power_w({"type": "air_conditioner"}, ON)
+            - (AC_W_PER_C * max(0, budget.EXTREME_MIN_COOL_C - AC_ASKED_C) if eco else 0.0))
+
+
+def base_load_w(day: Day, minute: int) -> float:
+    """Loads nobody shifts: fridge, standby, lights and cooking."""
     w = 150.0 + 120.0                                   # fridge average + standby
     if 18 * 60 <= minute < 23 * 60:
         w += 200.0                                      # lights and TV
@@ -122,11 +140,6 @@ def base_load_w(day: Day, minute: int, eco: bool = False) -> float:
     s, dur = day.cooktop
     if s <= minute < s + dur:
         w += budget.power_w({"type": "cooktop"}, ON)
-    for s, dur in day.ac:
-        if s <= minute < s + dur:
-            w += budget.power_w({"type": "air_conditioner"}, ON)
-            if eco:
-                w -= AC_W_PER_C * max(0, budget.EXTREME_MIN_COOL_C - AC_ASKED_C)
     return w
 
 
@@ -141,15 +154,32 @@ class Run:
     base_kw: list[float] = field(default_factory=list)
 
 
-def simulate(mode: str, days: list[Day]) -> Run:
+def simulate(mode: str, days: list[Day], cfg: dict | None = None,
+             yes: tuple[float, random.Random] | None = None) -> Run:
+    """One week. With `yes` = (share, rng), Strict Mode's questions ("run it
+    later?", "cooling to 26 °C at the peak?") get a yes that often; a no starts
+    the chore at once. A dryer follows the answer its wash got."""
+    answers: dict = {}
+
+    def says_yes(what: str, day: int) -> bool:
+        if yes is None:
+            return True
+        if (what, day) not in answers:
+            answers[what, day] = yes[1].random() < yes[0]
+        return answers[what, day]
+
     run = Run(mode)
     adapter = SimAdapter()
     budget.set_budget(100000, strict_mode=(mode != "no_fsd"), now=START)
     budget.set_max_kw(MAX_KW if mode in ("max_kw", "extreme") else None, now=START)
     budget.set_extreme(mode == "extreme", now=START)
 
-    # (due time, device id, asked at, cap retries)
-    queue: list[tuple[datetime, str, datetime, int]] = []
+    # (due time, device id, asked at, cap retries, booked job or None). A booking
+    # is a real row in the jobs table, so can_start() sees the chores already
+    # booked and places the next one after them, as it does in the app.
+    queue: list[tuple[datetime, str, datetime, int, str | None]] = []
+    db.clear_jobs()
+    owed, paused = 0.0, 0              # cooling put off to stay under the limit (W-minutes)
 
     def chores_w(now):
         w = 0.0
@@ -157,7 +187,7 @@ def simulate(mode: str, days: list[Day]) -> Run:
             if now >= began + timedelta(minutes=CHORE_MIN[dev_id]):
                 del adapter.running[dev_id]
                 if dev_id == "washer":
-                    queue.append((now, "dryer", now, 0))   # dryer asked when wash ends
+                    queue.append((now, "dryer", now, 0, None))   # dryer asked when wash ends
             else:
                 w += budget.power_w({"type": dev_id}, ON)
         return w
@@ -172,16 +202,35 @@ def simulate(mode: str, days: list[Day]) -> Run:
         for minute in range(0, 24 * 60, STEP):
             now = START + timedelta(days=d, minutes=minute)
             if day.washer_ask == minute:
-                queue.append((now, "washer", now, -1))
+                queue.append((now, "washer", now, -1, None))
             if day.dish_ask == minute:
-                queue.append((now, "dish_washer", now, -1))
+                queue.append((now, "dish_washer", now, -1, None))
 
-            base = base_load_w(day, minute, eco=(mode == "extreme"))
-            load = base + chores_w(now)
+            base = base_load_w(day, minute)
+            cool = cooling_w(day, minute, eco=mode == "extreme" or (
+                yes is not None and budget._in_peak(now, regions.get(REGION))
+                and says_yes("ac", d)))
+            chores = chores_w(now)
+            if mode == "extreme":
+                # app/keeper.py: pause the AC while it would take the house over
+                # the limit, at most an hour, and give it back once it fits.
+                if cool and base + chores + cool > MAX_KW * 1000 and paused < keeper.MAX_PAUSE_MIN:
+                    owed += cool
+                    paused += STEP
+                    cool = 0.0
+                else:
+                    paused = 0 if base + chores + cool <= MAX_KW * 1000 else paused
+                    if not cool and owed > 0:      # the missed cooling runs afterwards
+                        cool = min(owed, full_cooling_w(True))
+                        owed -= cool
+            base += cool
+            load = base + chores
             due = sorted([q for q in queue if q[0] <= now], key=lambda q: q[0])
             for item in due:
                 queue.remove(item)
-                _, dev_id, asked, tries = item
+                _, dev_id, asked, tries, job = item
+                if job:
+                    db.delete_job(job)
                 if mode == "no_fsd":
                     start(dev_id, now, asked)
                     load += budget.power_w({"type": dev_id}, ON)
@@ -195,13 +244,27 @@ def simulate(mode: str, days: list[Day]) -> Run:
                     # scheduler.py honours a peak-band booking at its time
                     start(dev_id, now, asked)
                     load += budget.power_w({"type": dev_id}, ON)
+                elif v["decision"] == budget.DELAY and not says_yes(
+                        "dish" if dev_id == "dish_washer" else "wash",
+                        (now - timedelta(hours=5)).day):       # the wash's evening
+                    start(dev_id, now, asked)
+                    load += budget.power_w({"type": dev_id}, ON)
                 elif v["decision"] == budget.DELAY:
                     nxt = 0 if tries < 0 else tries + (1 if v.get("limit") == "max_kw" else 0)
                     if nxt > budget.CAP_MAX_RETRIES:
                         run.gave_up += 1
                         continue
+                    if cfg and tries < 0:
+                        budget._ai_slot(adapter, dev_id, v, now, cfg, REGION, "chat")
+                        move = v.get("move")
+                        if move and slotplan.apply_move(move):
+                            queue[:] = [(datetime.fromisoformat(move["to"]), *q[1:])
+                                        if q[4] == move["job_id"] else q for q in queue]
                     when = datetime.fromisoformat(v["scheduled_at"])
-                    queue.append((when, dev_id, asked, nxt))
+                    job = db.add_job(dev_id, dev_id, ON,
+                                     {"type": "once", "reason": budget.BOOKED_REASON},
+                                     v["scheduled_at"])
+                    queue.append((when, dev_id, asked, nxt, job))
                 else:
                     run.gave_up += 1
             run.load_kw.append(round(load / 1000.0, 3))
@@ -352,6 +415,37 @@ def report(res: dict) -> str:
     return "\n".join(lines)
 
 
+YES_SHARES = (0.0, 0.25, 0.5, 0.75, 1.0)
+YES_RUNS = 30
+
+
+def by_yes(days: list[Day]) -> dict:
+    """Strict Mode's result for each share of yes answers, averaged over runs."""
+    out = {}
+    for p in YES_SHARES:
+        ms = [metrics(simulate("max_kw", days, yes=(p, random.Random(s))))
+              for s in range(1 if p in (0.0, 1.0) else YES_RUNS)]
+        out[f"{p:.0%}"] = {k: round(sum(m[k] for m in ms) / len(ms), 1) for k in (
+            "minutes_over_cap", "peak_band_kwh", "kwh", "cost_krw", "avg_wait_min", "chores_done")}
+    return out
+
+
+def yes_report(shares: dict, res: dict) -> str:
+    a, x = res["no_fsd"], res["extreme"]
+    pct = lambda n, k: f"{(n - a[k]) / a[k] * 100:+.0f}%"  # noqa: E731
+    lines = ["## Strict Mode asks: what each share of yes answers saves\n",
+             "Strict Mode only recommends: it asks before it puts a chore off or sets the cooling "
+             "to 26 °C at the peak, and a no starts the chore at once. How often a household says "
+             f"yes is an assumption, not a measurement; shares between 0 and 100% average "
+             f"{YES_RUNS} random runs. Extreme saving does not ask.\n",
+             f"| Answers yes | Minutes over {MAX_KW:g} kW | Peak-band kWh | Cost | Average wait (min) |",
+             "|---|---:|---:|---:|---:|"]
+    for name, m in [*shares.items(), ("Extreme saving", x)]:
+        lines.append(f"| {name} | {m['minutes_over_cap']:.0f} | {pct(m['peak_band_kwh'], 'peak_band_kwh')} | "
+                     f"{pct(m['cost_krw'], 'cost_krw')} | {m['avg_wait_min']:.0f} |")
+    return "\n".join(lines) + "\n"
+
+
 def main() -> dict:
     tmp = tempfile.TemporaryDirectory()
     db.DATA_DIR = Path(tmp.name)
@@ -361,6 +455,7 @@ def main() -> dict:
     days = household(random.Random(SEED))
     runs = [simulate(m, days) for m in ("no_fsd", "peak_shift", "max_kw", "extreme")]
     res = {r.name: metrics(r) for r in runs}
+    shares = by_yes(days)
     # The day whose no-FSD peak is highest is the one worth drawing.
     # The day where the cap changes the most is the one worth drawing.
     per_day = [sum(1 for kw in runs[1].load_kw[d * 1440 // STEP:(d + 1) * 1440 // STEP] if kw > MAX_KW)
@@ -373,6 +468,7 @@ def main() -> dict:
         {"assumptions": {"region": REGION, "max_kw": MAX_KW, "start": START.isoformat(),
                          "days": DAYS, "step_min": STEP, "seed": SEED},
          "results": res,
+         "strict_by_share_of_yes": shares,
          "starts": {r.name: r.starts for r in runs}}, indent=2), encoding="utf-8")
     (OUT / "week.svg").write_text(svg(runs, show), encoding="utf-8")
     (OUT / "week.md").write_text(
@@ -381,18 +477,39 @@ def main() -> dict:
         "one-minute steps (plus a quiet eighth day so late bookings can finish). Every FSD start goes through the real `budget.can_start()`. "
         "Cooking, lights and the fridge run the same in every column; cooling too, except that "
         f"Extreme saving runs it at 26 °C instead of the household's {AC_ASKED_C} °C "
-        f"({AC_W_PER_C:g} W per °C, the load planner's figure).\n\n"
+        f"({AC_W_PER_C:g} W per °C, the load planner's figure), pauses it while cooking would take "
+        f"the house over {MAX_KW:g} kW, and runs the missed cooling afterwards.\n\n"
         + report(res) + "\n\n![load curves](week.svg)\n\n"
         "Shifting a load in time does not change kWh or CO₂ with one national grid "
         "factor, so those rows stay equal; the saving is in peak kW and time-of-use cost. "
         "Prices: KEPCO residential time-of-use (Jeju), peak 16–22 h. Extreme saving's warmer "
         "cooling does use less energy, so its kWh and CO₂ fall. Its daily share of the budget is "
-        "not exercised here: the model household's budget is large.\n",
+        "not exercised here: the model household's budget is large. The Strict Mode columns above "
+        "take every chore's later time (a yes to each question, cooling unchanged).\n\n"
+        + yes_report(shares, res),
         encoding="utf-8")
     tmp.cleanup()
     return res
 
 
+def main_ai() -> dict:
+    """Extreme saving twice, with the rules and with the model choosing times.
+    A model's answers vary, so this is printed and not written to the report."""
+    cfg = config.load()
+    if not llm.available(cfg):
+        raise SystemExit("--ai needs the model: set llm.enabled and llm.api_key in config.json")
+    with tempfile.TemporaryDirectory() as tmp:
+        db.DATA_DIR = Path(tmp)
+        db.DB_PATH = db.DATA_DIR / "eval.db"
+        db.init()
+        budget.observe(set(), True)
+        days = household(random.Random(SEED))
+        rules, ai = simulate("extreme", days), simulate("extreme", days, cfg)
+        asked = [d for d in reversed(budget.decisions(500)) if d["decision"] == "SCHEDULE"]
+    return {"rules": metrics(rules), "ai": metrics(ai),
+            "decisions": [{"source": d["source"], "choice": d["reason"]} for d in asked]}
+
+
 if __name__ == "__main__":
-    out = main()
+    out = main_ai() if "--ai" in sys.argv else main()
     print(json.dumps(out, indent=2))

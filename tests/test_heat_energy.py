@@ -12,7 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from app import db, policy, risk  # noqa: E402
+from app import budget, db, policy, risk  # noqa: E402
 from app.proactive import ProactiveEngine  # noqa: E402
 from tests.test_phase2 import FakeAdapter, _cfg  # noqa: E402
 
@@ -109,7 +109,8 @@ class EnergyTest(Base):
         self.assertGreater(SensorSimulator.ac_draw_w(22), SensorSimulator.ac_draw_w(24))
 
     def test_eco_runs_on_its_own_and_the_wash_is_preauthorised(self):
-        """FR-8: setting the budget pre-authorises energy actions. No Yes."""
+        """FR-8: Extreme saving pre-authorises energy actions. No Yes."""
+        budget.set_extreme(True)
         e = self.engine("peak")
         e.tick()
         self.assertTrue(any(a["action"] == "temperature" and a["value"] == 24
@@ -126,6 +127,7 @@ class EnergyTest(Base):
 
     def test_preauthorised_pause_brings_the_load_down(self):
         """The safety outcome of the old confirm() test is still asserted."""
+        budget.set_extreme(True)
         e = self.engine("peak")
         before = e.sensors.snapshot()["total_load_w"]
         e.tick()
@@ -134,6 +136,27 @@ class EnergyTest(Base):
         self.assertEqual(snap["appliances"]["washer"]["cycle"], "paused")
         self.assertLess(snap["total_load_w"], before)
         self.assertNotIn("mold", self.risks(e))
+
+    def test_outside_extreme_saving_energy_actions_are_asked_first(self):
+        e = self.engine("peak")
+        e.tick()
+        self.assertEqual(self.applied("washer") + self.applied("ac_living")
+                         + self.applied("ac_bedroom"), [])
+        asked = {a.action_kind: a for a in e.approvals.pending()}
+        self.assertIn("pause_washer", asked)
+        self.assertIn("eco_ac", asked)
+        self.assertTrue(e.confirm(asked["eco_ac"].id)["ok"])
+        self.assertTrue(any(a["action"] == "temperature" for dev in ("ac_living", "ac_bedroom")
+                            for a in self.applied(dev)))
+        e.decline(asked["pause_washer"].id)
+        e.tick()
+        self.assertEqual(self.applied("washer"), [])
+        self.assertEqual(e.approvals.pending(), [], "a no is not asked again at once")
+
+    def test_heat_protection_is_not_a_saving_and_still_acts(self):
+        e = self.engine("heatwave")
+        e.tick()
+        self.assertTrue(self.applied("ac_bedroom"))
 
     def test_no_pause_offered_off_peak(self):
         e = self.engine("peak")

@@ -104,6 +104,9 @@ class ByHandDryerTest(unittest.TestCase):
         def stop_book(cfg, plans, facts, band):
             plan = next(p for p in plans if p["kind"] == loadplan.STOP_BOOK)
             return plan, budget.SOURCE_RULES, {}
+        # Only Extreme saving undoes a by-hand start unasked (test_later.py).
+        budget.set_extreme(True)
+        budget.set_max_kw(3.0)
         self.adapter.apply("dryer", ON)
         self.e.sensors.note_action("dryer", ON)
         with mock.patch.object(loadplan, "choose", side_effect=stop_book):

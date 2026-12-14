@@ -19,7 +19,7 @@ from __future__ import annotations
 import re
 from datetime import datetime
 
-from . import audit, budget, db, nlu
+from . import audit, budget, db, later, nlu
 from .devices.base import (FAN_LABELS, MODE_LABELS, capabilities_of,
                            describe_action, normalize_action, temperature_range)
 
@@ -382,10 +382,17 @@ class ToolBox:
         if verdict["decision"] == budget.BLOCK:
             return {"error": f"budget blocked: {verdict['reason']}",
                     "device": d["name"], "budget": verdict}
+        if (verdict["decision"] == budget.DELAY and verdict.get("scheduled_at")
+                and later.asks(self.cfg, self.now)):
+            q = later.ask(d["id"], d["name"], clean, verdict, now=self.now)
+            return {"not_started": d["name"], "question_for_user": q["question"],
+                    "hint": "reply with question_for_user; do not start or schedule it yourself"}
         if verdict["decision"] == budget.DELAY:
             return {"error": f"budget requires deferral: {verdict['reason']}",
                     "device": d["name"], "budget": verdict,
-                    "hint": "call schedule with the user's own words for the off-peak time"}
+                    "hint": (f"call schedule with when_text '{self._when_text(verdict)}'"
+                             if verdict.get("slot_source") else
+                             "call schedule with the user's own words for the off-peak time")}
 
         res = audit.execute(self.adapter, d["id"], clean)
         if not res.get("ok"):
@@ -402,6 +409,12 @@ class ToolBox:
             "did": ", ".join(describe_action(a) for a in clean),
             "state": self._state(d["id"]),
         }
+
+    def _when_text(self, verdict: dict) -> str:
+        """The booked time in words nlu.build_rule() reads without guessing am or pm."""
+        at = datetime.fromisoformat(verdict["scheduled_at"])
+        day = "today" if at.date() == self.now.date() else "tomorrow"
+        return f"{day} at {at.hour % 12 or 12}:{at.minute:02d} {'am' if at.hour < 12 else 'pm'}"
 
     def _t_schedule(self, device_id: str = "", actions=None, when_text: str = "") -> dict:
         d = self._find(device_id)

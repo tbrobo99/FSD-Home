@@ -36,7 +36,7 @@ import threading
 import time
 from datetime import datetime
 
-from . import approval, audit, budget, db, events, llm, policy, preference, regions, risk, sensors
+from . import approval, audit, budget, db, events, later, llm, policy, preference, regions, risk, sensors, slotplan
 
 DECIDE_SYSTEM = """You are the decision layer of a proactive smart-home agent for a
 household. Sensors have flagged a risk; rules have
@@ -77,8 +77,8 @@ Use an empty list, {"chosen": []}, when the right answer is to do nothing."""
 ENERGY_DECISION_ADDENDUM = """
 
 ENERGY BUDGET (when the risk kind is "energy"):
-The household pre-authorised autonomous energy control by setting a monthly
-kWh budget. You still choose only from the listed candidates; you never invent
+The household set a monthly kWh budget and a maximum whole-house load.
+You still choose only from the listed candidates; you never invent
 an action. For each candidate that would START or raise the load of a device:
   - ALLOW  — the estimated kWh fits the remaining budget.
   - BLOCK  — the estimate would exceed the remaining budget, or the device is
@@ -183,10 +183,10 @@ class ProactiveEngine:
         # future version could ask less often. It is OFF by default and never
         # changes what this engine executes: every Tier-2 answer still goes
         # through confirm()/decline() exactly as FR-4 requires.
-        # FR-8: pre-authorisation. Setting a monthly energy budget is the user's
-        # authorisation for the house to act inside it. ON by default for the
-        # energy scenario only; other risks keep the Tier-2 question. Turning
-        # this off restores the old "always ask" behaviour.
+        # FR-8: pre-authorisation. Turning on Extreme saving is the user's
+        # authorisation for the house to act on energy by itself; outside it
+        # the house asks first (`later.asks`). Energy scenario only; other risks
+        # keep the Tier-2 question. Turning this off makes Extreme ask as well.
         self.preauthorised = bool((cfg.get("energy") or {}).get("preauthorised", True))
         self.learn_enabled = preference.learning_enabled(cfg)
         if self.learn_enabled:
@@ -217,6 +217,8 @@ class ProactiveEngine:
         audit.add_listener(self._note_write)
         from .advisor import Advisor
         self.advisor = Advisor(adapter, cfg)
+        from .keeper import LimitKeeper
+        self.keeper = LimitKeeper(adapter, cfg)
         self.approvals = approval.ApprovalQueue(
             ttl_seconds=policy.APPROVAL_TTL_SECONDS)
 
@@ -347,6 +349,11 @@ class ProactiveEngine:
             events.extend(self._extreme_nudge(snap, now, fired_kinds))
         except Exception as exc:
             db.log("extreme.nudge_failed", f"{type(exc).__name__}: {exc}", "error")
+        # Extreme saving holds the household's kW limit between starts too.
+        try:
+            events.extend(self.keeper.run(snap, now, fired_kinds))
+        except Exception as exc:
+            db.log("keeper.failed", f"{type(exc).__name__}: {exc}", "error")
         # The energy advisor looks for savings at most every 10 minutes:
         # questions in Strict Mode, carried out in Extreme saving.
         try:
@@ -379,18 +386,22 @@ class ProactiveEngine:
             return {"type": "no_candidates", "risk": r.kind}
 
         chosen, decided_by = self._decide(r, cands, snap)
-        tier1 = [c for c in chosen if policy.tier_of(c.kind) == policy.TIER1]
+        # Outside Extreme saving, changes that only save energy are asked about
+        # first. Risks to people or things (mold, heat, the kitchen) are not
+        # savings: they keep their own rules.
+        ask_first = r.kind == "energy" and later.asks(self.cfg, now)
+        tier1 = [c for c in chosen if policy.tier_of(c.kind) == policy.TIER1 and not ask_first]
 
-        # FR-8: the energy scenario runs under pre-authorisation. Setting the
-        # monthly budget IS the authorisation, so `pause_washer` (a former
+        # FR-8: in Extreme saving the energy scenario runs under
+        # pre-authorisation: turning it on IS the authorisation, so `pause_washer` (a former
         # Tier-2 candidate) no longer needs a Yes. The budget gate below is the
         # new limit; hard safety (`budget.AUTONOMY_FORBIDDEN`) still applies.
         # Non-energy risks keep the original Tier-2 question — a hot cooktop
         # is not made safe by a kWh budget.
-        preauthorised = r.kind == "energy" and self.preauthorised
+        preauthorised = r.kind == "energy" and self.preauthorised and not ask_first
         energy_tier2 = [c for c in chosen if policy.tier_of(c.kind) == policy.TIER2] \
             if preauthorised else []
-        tier2 = [c for c in cands if policy.tier_of(c.kind) == policy.TIER2] \
+        tier2 = [c for c in cands if ask_first or policy.tier_of(c.kind) == policy.TIER2] \
             if not preauthorised else []
 
         executed = []
@@ -687,10 +698,12 @@ class ProactiveEngine:
             source_text=f"Delayed: {verdict.get('reason', '')}",
         )
         when_short = str(when)[11:16]
+        moved = slotplan.apply_move(verdict.get("move"))
         db.add_message(
             "system",
             f"⏳ I did not start {c.device_name} now — {verdict.get('reason', '')}. "
-            f"It is scheduled for {when_short}. Your budget has not been spent yet.",
+            f"It is scheduled for {when_short}. Your budget has not been spent yet."
+            + (f" {moved}" if moved else ""),
             {"energy_delay": True, "job_id": job_id, "device_id": c.device_id,
              "decision_source": source, "scheduled_at": when},
         )
@@ -841,7 +854,7 @@ class ProactiveEngine:
         kind = item.get("kind") or ap.action_kind
         if kind not in policy.ACTION_TIERS:
             return False, "that action is not on the whitelist"
-        if policy.tier_of(kind) != policy.TIER2:
+        if policy.tier_of(kind) != policy.TIER2 and ap.risk_kind != "energy":
             return False, "that action is not a Level 2 action"
 
         # 3. The reason for the action still holds, recomputed from the fresh
@@ -1035,7 +1048,7 @@ class ProactiveEngine:
         return {
             "running": bool(self._thread and self._thread.is_alive()),
             "llm_decide": self.llm_decide,
-            "preauthorised": self.preauthorised,
+            "preauthorised": self.preauthorised and not later.asks(self.cfg),
             "energy": energy,
             "scenario": self._last_snapshot.get("scenario"),
             "rooms": self._last_snapshot.get("rooms"),
@@ -1044,6 +1057,7 @@ class ProactiveEngine:
             "active": self._active,
             "pending_approvals": [a.to_dict() for a in self.approvals.pending()],
             "advice": self.advisor.pending(),
+            "later": later.pending(),
             # FR-4: quiet periods are visible (risk kind -> seconds left), so
             # the user can see why the house is not asking.
             "quiet": {k: round(until - time.monotonic())
@@ -1131,6 +1145,8 @@ class ProactiveEngine:
 
     def _note_write(self, device_id: str, actions: list[dict]) -> None:
         self._our_writes[device_id] = time.monotonic()
+        if getattr(self, "keeper", None):
+            self.keeper.note(device_id, actions)
 
     def _watch_manual_starts(self, snap: dict, now: datetime, firing: set[str]) -> list[dict]:
         """Someone switched an appliance on by hand and the house is now over
@@ -1176,6 +1192,26 @@ class ProactiveEngine:
             plan, source, trace = loadplan.choose(self.cfg, plans, facts, band)
             ctx = {"channel": "planner", "decision_source": source, "tier": "energy"}
             k = plan["kind"]
+            if k in (loadplan.STOP, loadplan.STOP_BOOK) and later.asks(self.cfg, now):
+                # Someone chose to switch it on: ask before undoing that.
+                q = later.ask(d["id"], d["name"], [{"action": "power", "value": True}],
+                              {"scheduled_at": plan.get("book"), "source": source}, now=now,
+                              running=True)
+                budget.record_decision("ASK", source, d["id"], q["question"], channel="by-hand",
+                                       prompt=trace.get("prompt"),
+                                       model_input=trace.get("model_input"),
+                                       model_output=trace.get("model_output"), now=now)
+                out.append({"type": "by_hand", "device": d["id"], "plan": "ask", "source": source})
+                continue
+            if (k in (loadplan.MAKE_ROOM, loadplan.OVER) and plan["steps"]
+                    and later.asks(self.cfg, now)):
+                q = later.ask_room(d["name"], plan["steps"], load / 1000.0, cap, now=now)
+                budget.record_decision("ASK", source, d["id"], q["question"], channel="by-hand",
+                                       prompt=trace.get("prompt"),
+                                       model_input=trace.get("model_input"),
+                                       model_output=trace.get("model_output"), now=now)
+                out.append({"type": "by_hand", "device": d["id"], "plan": "ask", "source": source})
+                continue
             if k in (loadplan.MAKE_ROOM, loadplan.OVER):
                 loadplan.run_steps(self.adapter, plan["steps"], source=source)
                 budget.adjust_load(-sum(s["saves_w"] for s in plan["steps"]))
@@ -1221,6 +1257,8 @@ class ProactiveEngine:
         self._power_seen = {}       # a scenario load is not someone pressing buttons
         self._extreme_done = set()
         self.advisor.reset()
+        self.keeper.reset()
+        later.clear()
         self._cooldown.clear()
         self._active.clear()
         self._logged_risks.clear()

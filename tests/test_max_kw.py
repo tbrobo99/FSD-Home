@@ -186,6 +186,7 @@ class DuplicateBookingTest(unittest.TestCase):
         self._tmp.cleanup()
 
     def test_second_request_reuses_the_booking(self):
+        budget.set_extreme(True)           # elsewhere the house asks (test_later.py)
         first = self.agent.handle("turn on the dryer")
         second = self.agent.handle("turn on the dryer")
         jobs = [j for j in db.list_jobs(only_enabled=True) if j["device_id"] == "dryer"]

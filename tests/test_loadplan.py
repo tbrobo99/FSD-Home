@@ -79,6 +79,7 @@ class LoadPlanTest(unittest.TestCase):
     # ------------------------------------------------ plans
 
     def test_makes_room_by_changing_other_loads_and_says_so(self):
+        budget.set_extreme(True)          # elsewhere it asks (test_later.py)
         a = self.busy()
         budget._last_load_w = 1800.0      # the house now, as the 1 Hz loop saw it
         v = budget.gate(a, "dryer", ON, now=self.offpeak, channel="chat")

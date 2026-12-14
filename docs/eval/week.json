@@ -23,7 +23,7 @@
     },
     "peak_shift": {
       "peak_kw": 5.515,
-      "minutes_over_cap": 570,
+      "minutes_over_cap": 210,
       "minutes_over_cap_unmovable": 210,
       "kwh": 128.2,
       "peak_band_kwh": 52.4,
@@ -31,8 +31,8 @@
       "co2_kg": 53.5,
       "chores_done": 19,
       "chores_not_done": 0,
-      "avg_wait_min": 104,
-      "max_wait_min": 220
+      "avg_wait_min": 142,
+      "max_wait_min": 250
     },
     "max_kw": {
       "peak_kw": 5.515,
@@ -45,20 +45,62 @@
       "chores_done": 19,
       "chores_not_done": 0,
       "avg_wait_min": 142,
-      "max_wait_min": 220
+      "max_wait_min": 250
     },
     "extreme": {
-      "peak_kw": 5.435,
-      "minutes_over_cap": 210,
-      "minutes_over_cap_unmovable": 210,
+      "peak_kw": 4.67,
+      "minutes_over_cap": 10,
+      "minutes_over_cap_unmovable": 10,
       "kwh": 124.7,
-      "peak_band_kwh": 50.0,
-      "cost_krw": 21394,
+      "peak_band_kwh": 47.4,
+      "cost_krw": 21175,
       "co2_kg": 52.1,
       "chores_done": 19,
       "chores_not_done": 0,
       "avg_wait_min": 142,
-      "max_wait_min": 220
+      "max_wait_min": 250
+    }
+  },
+  "strict_by_share_of_yes": {
+    "0%": {
+      "minutes_over_cap": 490.0,
+      "peak_band_kwh": 75.0,
+      "kwh": 128.2,
+      "cost_krw": 23916.0,
+      "avg_wait_min": 0.0,
+      "chores_done": 19.0
+    },
+    "25%": {
+      "minutes_over_cap": 363.3,
+      "peak_band_kwh": 68.3,
+      "kwh": 127.6,
+      "cost_krw": 23281.2,
+      "avg_wait_min": 31.6,
+      "chores_done": 19.0
+    },
+    "50%": {
+      "minutes_over_cap": 276.7,
+      "peak_band_kwh": 62.7,
+      "kwh": 127.0,
+      "cost_krw": 22739.9,
+      "avg_wait_min": 58.9,
+      "chores_done": 19.0
+    },
+    "75%": {
+      "minutes_over_cap": 226.0,
+      "peak_band_kwh": 56.4,
+      "kwh": 126.5,
+      "cost_krw": 22154.9,
+      "avg_wait_min": 98.1,
+      "chores_done": 19.0
+    },
+    "100%": {
+      "minutes_over_cap": 210.0,
+      "peak_band_kwh": 50.0,
+      "kwh": 125.8,
+      "cost_krw": 21539.0,
+      "avg_wait_min": 142.0,
+      "chores_done": 19.0
     }
   },
   "starts": {
@@ -186,16 +228,16 @@
         "wait_min": 190
       },
       {
-        "device": "dish_washer",
-        "asked": "2026-11-23T19:50",
-        "started": "2026-11-23T22:00",
-        "wait_min": 130
-      },
-      {
         "device": "dryer",
         "asked": "2026-11-23T23:00",
         "started": "2026-11-23T23:00",
         "wait_min": 0
+      },
+      {
+        "device": "dish_washer",
+        "asked": "2026-11-23T19:50",
+        "started": "2026-11-24T00:00",
+        "wait_min": 250
       },
       {
         "device": "washer",
@@ -204,16 +246,16 @@
         "wait_min": 180
       },
       {
-        "device": "dish_washer",
-        "asked": "2026-11-24T19:50",
-        "started": "2026-11-24T22:00",
-        "wait_min": 130
-      },
-      {
         "device": "dryer",
         "asked": "2026-11-24T23:00",
         "started": "2026-11-24T23:00",
         "wait_min": 0
+      },
+      {
+        "device": "dish_washer",
+        "asked": "2026-11-24T19:50",
+        "started": "2026-11-25T00:00",
+        "wait_min": 250
       },
       {
         "device": "washer",
@@ -222,16 +264,16 @@
         "wait_min": 220
       },
       {
-        "device": "dish_washer",
-        "asked": "2026-11-25T20:30",
-        "started": "2026-11-25T22:00",
-        "wait_min": 90
-      },
-      {
         "device": "dryer",
         "asked": "2026-11-25T23:00",
         "started": "2026-11-25T23:00",
         "wait_min": 0
+      },
+      {
+        "device": "dish_washer",
+        "asked": "2026-11-25T20:30",
+        "started": "2026-11-26T00:00",
+        "wait_min": 210
       },
       {
         "device": "dish_washer",
@@ -246,16 +288,16 @@
         "wait_min": 190
       },
       {
-        "device": "dish_washer",
-        "asked": "2026-11-27T19:50",
-        "started": "2026-11-27T22:00",
-        "wait_min": 130
-      },
-      {
         "device": "dryer",
         "asked": "2026-11-27T23:00",
         "started": "2026-11-27T23:00",
         "wait_min": 0
+      },
+      {
+        "device": "dish_washer",
+        "asked": "2026-11-27T19:50",
+        "started": "2026-11-28T00:00",
+        "wait_min": 250
       },
       {
         "device": "washer",
@@ -264,16 +306,16 @@
         "wait_min": 180
       },
       {
-        "device": "dish_washer",
-        "asked": "2026-11-28T20:20",
-        "started": "2026-11-28T22:00",
-        "wait_min": 100
-      },
-      {
         "device": "dryer",
         "asked": "2026-11-28T23:00",
         "started": "2026-11-28T23:00",
         "wait_min": 0
+      },
+      {
+        "device": "dish_washer",
+        "asked": "2026-11-28T20:20",
+        "started": "2026-11-29T00:00",
+        "wait_min": 220
       },
       {
         "device": "washer",
@@ -282,16 +324,16 @@
         "wait_min": 180
       },
       {
-        "device": "dish_washer",
-        "asked": "2026-11-29T19:50",
-        "started": "2026-11-29T22:00",
-        "wait_min": 130
-      },
-      {
         "device": "dryer",
         "asked": "2026-11-29T23:00",
         "started": "2026-11-29T23:00",
         "wait_min": 0
+      },
+      {
+        "device": "dish_washer",
+        "asked": "2026-11-29T19:50",
+        "started": "2026-11-30T00:00",
+        "wait_min": 250
       }
     ],
     "max_kw": [
@@ -302,16 +344,16 @@
         "wait_min": 190
       },
       {
-        "device": "dish_washer",
-        "asked": "2026-11-23T19:50",
-        "started": "2026-11-23T23:00",
-        "wait_min": 190
-      },
-      {
         "device": "dryer",
         "asked": "2026-11-23T23:00",
+        "started": "2026-11-23T23:00",
+        "wait_min": 0
+      },
+      {
+        "device": "dish_washer",
+        "asked": "2026-11-23T19:50",
         "started": "2026-11-24T00:00",
-        "wait_min": 60
+        "wait_min": 250
       },
       {
         "device": "washer",
@@ -320,16 +362,16 @@
         "wait_min": 180
       },
       {
-        "device": "dish_washer",
-        "asked": "2026-11-24T19:50",
-        "started": "2026-11-24T23:00",
-        "wait_min": 190
-      },
-      {
         "device": "dryer",
         "asked": "2026-11-24T23:00",
+        "started": "2026-11-24T23:00",
+        "wait_min": 0
+      },
+      {
+        "device": "dish_washer",
+        "asked": "2026-11-24T19:50",
         "started": "2026-11-25T00:00",
-        "wait_min": 60
+        "wait_min": 250
       },
       {
         "device": "washer",
@@ -338,16 +380,16 @@
         "wait_min": 220
       },
       {
-        "device": "dish_washer",
-        "asked": "2026-11-25T20:30",
-        "started": "2026-11-25T23:00",
-        "wait_min": 150
-      },
-      {
         "device": "dryer",
         "asked": "2026-11-25T23:00",
+        "started": "2026-11-25T23:00",
+        "wait_min": 0
+      },
+      {
+        "device": "dish_washer",
+        "asked": "2026-11-25T20:30",
         "started": "2026-11-26T00:00",
-        "wait_min": 60
+        "wait_min": 210
       },
       {
         "device": "dish_washer",
@@ -362,16 +404,16 @@
         "wait_min": 190
       },
       {
-        "device": "dish_washer",
-        "asked": "2026-11-27T19:50",
-        "started": "2026-11-27T23:00",
-        "wait_min": 190
-      },
-      {
         "device": "dryer",
         "asked": "2026-11-27T23:00",
+        "started": "2026-11-27T23:00",
+        "wait_min": 0
+      },
+      {
+        "device": "dish_washer",
+        "asked": "2026-11-27T19:50",
         "started": "2026-11-28T00:00",
-        "wait_min": 60
+        "wait_min": 250
       },
       {
         "device": "washer",
@@ -380,16 +422,16 @@
         "wait_min": 180
       },
       {
-        "device": "dish_washer",
-        "asked": "2026-11-28T20:20",
-        "started": "2026-11-28T23:00",
-        "wait_min": 160
-      },
-      {
         "device": "dryer",
         "asked": "2026-11-28T23:00",
+        "started": "2026-11-28T23:00",
+        "wait_min": 0
+      },
+      {
+        "device": "dish_washer",
+        "asked": "2026-11-28T20:20",
         "started": "2026-11-29T00:00",
-        "wait_min": 60
+        "wait_min": 220
       },
       {
         "device": "washer",
@@ -398,16 +440,16 @@
         "wait_min": 180
       },
       {
-        "device": "dish_washer",
-        "asked": "2026-11-29T19:50",
-        "started": "2026-11-29T23:00",
-        "wait_min": 190
-      },
-      {
         "device": "dryer",
         "asked": "2026-11-29T23:00",
+        "started": "2026-11-29T23:00",
+        "wait_min": 0
+      },
+      {
+        "device": "dish_washer",
+        "asked": "2026-11-29T19:50",
         "started": "2026-11-30T00:00",
-        "wait_min": 60
+        "wait_min": 250
       }
     ],
     "extreme": [
@@ -418,16 +460,16 @@
         "wait_min": 190
       },
       {
-        "device": "dish_washer",
-        "asked": "2026-11-23T19:50",
-        "started": "2026-11-23T23:00",
-        "wait_min": 190
-      },
-      {
         "device": "dryer",
         "asked": "2026-11-23T23:00",
+        "started": "2026-11-23T23:00",
+        "wait_min": 0
+      },
+      {
+        "device": "dish_washer",
+        "asked": "2026-11-23T19:50",
         "started": "2026-11-24T00:00",
-        "wait_min": 60
+        "wait_min": 250
       },
       {
         "device": "washer",
@@ -436,16 +478,16 @@
         "wait_min": 180
       },
       {
-        "device": "dish_washer",
-        "asked": "2026-11-24T19:50",
-        "started": "2026-11-24T23:00",
-        "wait_min": 190
-      },
-      {
         "device": "dryer",
         "asked": "2026-11-24T23:00",
+        "started": "2026-11-24T23:00",
+        "wait_min": 0
+      },
+      {
+        "device": "dish_washer",
+        "asked": "2026-11-24T19:50",
         "started": "2026-11-25T00:00",
-        "wait_min": 60
+        "wait_min": 250
       },
       {
         "device": "washer",
@@ -454,16 +496,16 @@
         "wait_min": 220
       },
       {
-        "device": "dish_washer",
-        "asked": "2026-11-25T20:30",
-        "started": "2026-11-25T23:00",
-        "wait_min": 150
-      },
-      {
         "device": "dryer",
         "asked": "2026-11-25T23:00",
+        "started": "2026-11-25T23:00",
+        "wait_min": 0
+      },
+      {
+        "device": "dish_washer",
+        "asked": "2026-11-25T20:30",
         "started": "2026-11-26T00:00",
-        "wait_min": 60
+        "wait_min": 210
       },
       {
         "device": "dish_washer",
@@ -478,16 +520,16 @@
         "wait_min": 190
       },
       {
-        "device": "dish_washer",
-        "asked": "2026-11-27T19:50",
-        "started": "2026-11-27T23:00",
-        "wait_min": 190
-      },
-      {
         "device": "dryer",
         "asked": "2026-11-27T23:00",
+        "started": "2026-11-27T23:00",
+        "wait_min": 0
+      },
+      {
+        "device": "dish_washer",
+        "asked": "2026-11-27T19:50",
         "started": "2026-11-28T00:00",
-        "wait_min": 60
+        "wait_min": 250
       },
       {
         "device": "washer",
@@ -496,16 +538,16 @@
         "wait_min": 180
       },
       {
-        "device": "dish_washer",
-        "asked": "2026-11-28T20:20",
-        "started": "2026-11-28T23:00",
-        "wait_min": 160
-      },
-      {
         "device": "dryer",
         "asked": "2026-11-28T23:00",
+        "started": "2026-11-28T23:00",
+        "wait_min": 0
+      },
+      {
+        "device": "dish_washer",
+        "asked": "2026-11-28T20:20",
         "started": "2026-11-29T00:00",
-        "wait_min": 60
+        "wait_min": 220
       },
       {
         "device": "washer",
@@ -514,16 +556,16 @@
         "wait_min": 180
       },
       {
-        "device": "dish_washer",
-        "asked": "2026-11-29T19:50",
-        "started": "2026-11-29T23:00",
-        "wait_min": 190
-      },
-      {
         "device": "dryer",
         "asked": "2026-11-29T23:00",
+        "started": "2026-11-29T23:00",
+        "wait_min": 0
+      },
+      {
+        "device": "dish_washer",
+        "asked": "2026-11-29T19:50",
         "started": "2026-11-30T00:00",
-        "wait_min": 60
+        "wait_min": 250
       }
     ]
   }
