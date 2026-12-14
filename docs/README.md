@@ -9,8 +9,8 @@ not infer a final submission from a filename or modification date.
 |---|---|---|
 | Project overview | [`../README.md`](../README.md) | Main entry point and current feature description |
 | Team | [`../README.md#team`](../README.md#team) | Four members and contact details |
-| Architecture | [`figures/architecture-v5.png`](figures/architecture-v5.png) | Current deployment and component architecture shown in the README |
-| Architecture source | [`figures/src/architecture-v5.html`](figures/src/architecture-v5.html) | Source for regenerating the current diagram |
+| Architecture | [`figures/architecture-v6.png`](figures/architecture-v6.png) | Current deployment and component architecture shown in the README |
+| Architecture source | [`figures/src/architecture-v6.html`](figures/src/architecture-v6.html) | Source for regenerating the current diagram |
 | Report architecture | [`figures/architecture-v4.png`](figures/architecture-v4.png) | Detailed five-layer diagram with data formats, used by the report source |
 | Report architecture source | [`figures/src/architecture-v4.html`](figures/src/architecture-v4.html) | Source for regenerating the report diagram |
 | Demo | [Hosted Hub](https://fsd-home-demo.duckdns.org/hub/#home) and [`../README.md#fsd-demo-scenarios`](../README.md#fsd-demo-scenarios) | Verify the hosted endpoint immediately before presenting |
@@ -40,7 +40,7 @@ not infer a final submission from a filename or modification date.
 - [`tex/project_specifications.tex`](tex/project_specifications.tex) is an earlier specification source.
 - [`archive/phase2/DEMO.md`](archive/phase2/DEMO.md) is an older three-minute script for an earlier UI and scheduler-focused
   demo. Keep it for history; use the current README scenarios for the December presentation.
-- Current `v5-` screenshots remain under [`figures/`](figures/) because the latest report source
+- Current `v5-` and `v6-` screenshots remain under [`figures/`](figures/) because the latest report source
   refers to them. Unreferenced v3/v4 screenshots and earlier team-slide exports are retained under
   [`archive/`](archive/) for traceability. Phase 2 report and old visual exports remain under [`archive/phase2/`](archive/phase2/),
   while all TeX sources are under [`tex/`](tex/); nothing was deleted solely because it looked old.
